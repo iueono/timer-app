@@ -1,1 +1,2 @@
-git flow init -d git push -u origin develop
+git flow init -d
+git push -u origin develop
