@@ -17,3 +17,6 @@
 - `develop`：開発
 - 新しい作業は `git flow feature start <名前>` で始め、
   `git flow feature finish <名前>` で develop にマージします。
+
+##バージョン履歴(1.0.0)
+　初リリース！
