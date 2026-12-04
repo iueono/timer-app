@@ -15,5 +15,6 @@
 .env
 .env.*
 
-# Node.js を使うようになったとき用
+# 道具が作るもの
 node_modules/
+dist/
