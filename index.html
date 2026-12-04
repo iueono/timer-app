@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>タイマー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@300;500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="app">
+  <div class="tabs" role="tablist" aria-label="モード">
+    <button id="tab-timer" role="tab" aria-selected="true" aria-controls="panel-timer">タイマー</button>
+    <button id="tab-stopwatch" role="tab" aria-selected="false" aria-controls="panel-stopwatch">ストップウォッチ</button>
+  </div>
+
+  <!-- タイマー -->
+  <section id="panel-timer" role="tabpanel" aria-labelledby="tab-timer" class="app">
+    <div class="dial" id="t-dial">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <g class="ticks" id="t-ticks"></g>
+        <circle class="track" cx="100" cy="100" r="88" fill="none" stroke-width="6"></circle>
+        <circle class="prog" id="t-prog" cx="100" cy="100" r="88" fill="none" stroke-width="6" stroke-linecap="round"></circle>
+      </svg>
+      <div class="readout">
+        <div class="digits" id="t-digits" aria-live="off">03:00</div>
+        <div class="status" id="t-status" role="status">準備OK</div>
+      </div>
+    </div>
+
+    <div class="setter" id="t-setter">
+      <div class="field"><label for="t-h">時間</label><input id="t-h" type="number" min="0" max="99" value="0" inputmode="numeric"></div>
+      <div class="field"><label for="t-m">分</label><input id="t-m" type="number" min="0" max="59" value="3" inputmode="numeric"></div>
+      <div class="field"><label for="t-s">秒</label><input id="t-s" type="number" min="0" max="59" value="0" inputmode="numeric"></div>
+    </div>
+
+    <div class="controls">
+      <button class="btn" id="t-reset">リセット</button>
+      <button class="btn primary" id="t-start">スタート</button>
+      <button class="btn" id="t-plus">+1分</button>
+    </div>
+
+    <div>
+      <p class="section-label">プリセット</p>
+      <div class="presets" id="t-presets">
+        <button class="chip" data-sec="60">1分</button>
+        <button class="chip" data-sec="180">3分</button>
+        <button class="chip" data-sec="300">5分</button>
+        <button class="chip" data-sec="600">10分</button>
+        <button class="chip" data-sec="900">15分</button>
+        <button class="chip" data-sec="1500">25分</button>
+        <button class="chip" data-sec="3600">1時間</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ストップウォッチ -->
+  <section id="panel-stopwatch" role="tabpanel" aria-labelledby="tab-stopwatch" class="app" hidden>
+    <div class="dial" id="s-dial">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <g class="ticks" id="s-ticks"></g>
+        <circle class="track" cx="100" cy="100" r="88" fill="none" stroke-width="6"></circle>
+        <circle class="prog" id="s-prog" cx="100" cy="100" r="88" fill="none" stroke-width="6" stroke-linecap="round"></circle>
+      </svg>
+      <div class="readout">
+        <div class="digits" id="s-digits">00:00<small>.00</small></div>
+        <div class="status" id="s-status">停止中</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="btn" id="s-lap" disabled>ラップ</button>
+      <button class="btn primary" id="s-start">スタート</button>
+      <button class="btn" id="s-reset" disabled>リセット</button>
+    </div>
+
+    <div>
+      <p class="section-label">ラップ</p>
+      <ul class="laps" id="s-laps"><li><span class="empty">スタート後に「ラップ」で記録します</span></li></ul>
+    </div>
+  </section>
+
+  <p class="hint"><kbd>Space</kbd> スタート / 一時停止　<kbd>R</kbd> リセット　<kbd>L</kbd> ラップ</p>
+</main>
+
+<script src="js/config.js"></script>
+<script src="js/clock.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
