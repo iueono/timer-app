@@ -17,7 +17,7 @@ const CONFIG = {
       items: [{ key: "bun", target: 3000 }, { key: "cheese", target: 5000 }, { key: "patty", target: 10000 }],
     },
     {
-      id: 4, name: "4品同時", note: "時間が近くてまぎらわしい",
+      id: 4, name: "4品同時", note: "近い時間で迷う",
       items: [{ key: "bun", target: 4000 }, { key: "cheese", target: 6000 }, { key: "bacon", target: 7000 }, { key: "patty", target: 9000 }],
     },
   ],
