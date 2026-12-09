@@ -1,19 +1,8 @@
-# macOS が自動で作るファイル
+# パソコンが作るもの
 .DS_Store
-._*
-
-# エディタの設定・一時ファイル
-.vscode/
-.idea/
-*.swp
-*~
-
-# ログ
-*.log
-
-# 秘密情報（パスワードやAPIキーなど）
+Thumbs.db
+# 秘密の情報
 .env
-.env.*
 
 # 道具が作るもの
 node_modules/
