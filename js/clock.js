@@ -1,5 +1,126 @@
 // 時間の計算：1回の調理（ラウンド）の状態、判定、点数、結果のまとめ
-// （画面には触らない。時刻は引数 now / t で受け取る）
+// （画面には触らない。時刻は Date.now() や performance.now() を直接呼ばず、引数 now / t で受け取る）
+//
+// 時刻はすべて performance.now() と同じ基準（ページを開いた瞬間からのミリ秒）で受け取る。
+// キーやクリックの入力時刻 event.timeStamp も同じ基準なので、そのまま比べられる。
 const Clock = (() => {
-  return {};
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  // ---- 表示用の文字づくり ----
+  // 1234 → "1.234秒"
+  const fmtSec = (ms) => `${(ms / 1000).toFixed(3)}秒`;
+  // +1234 → "+1.234秒"、-56 → "-0.056秒"
+  const fmtSigned = (ms) => `${ms >= 0 ? "+" : "-"}${(Math.abs(ms) / 1000).toFixed(3)}秒`;
+  // 目標時間 → "10秒"
+  const fmtTarget = (ms) => `${ms / 1000}秒`;
+
+  // ---- ラウンド ----
+  // startAt: 焼き始める時刻（スタートを押した時刻 + カウントダウン）
+  const newRound = (level, startAt) => ({
+    level,
+    startAt,
+    items: level.items.map((it, index) => ({
+      index,
+      key: it.key,
+      name: CONFIG.INGREDIENTS[it.key].name,
+      target: it.target,
+      removedAt: null, // 取り出した時刻
+      error: null, // ズレ（+ は遅い、- は早い）[ミリ秒]
+      auto: false, // 取り出し忘れて自動で終わったか
+    })),
+    finishedAt: null, // 全部取り出した時刻
+  });
+
+  // いまの段階: "countdown"（焼く前）→ "cooking"（焼いている）→ "done"（全部取り出した）
+  const phase = (round, now) => {
+    if (round.finishedAt !== null) return "done";
+    return now < round.startAt ? "countdown" : "cooking";
+  };
+
+  // 焼き始めてからの経過時間（焼く前は負の値）
+  const elapsed = (round, now) => now - round.startAt;
+
+  const markFinished = (round, t) => {
+    if (round.finishedAt === null && round.items.every((it) => it.removedAt !== null)) round.finishedAt = t;
+  };
+
+  // index 番目を時刻 t に取り出す。取り出せたらその食材を返す（焼く前・取り出し済みなら null）
+  const remove = (round, index, t) => {
+    const it = round.items[index];
+    if (!it || it.removedAt !== null || t < round.startAt) return null;
+    it.removedAt = t;
+    it.error = t - round.startAt - it.target;
+    markFinished(round, t);
+    return it;
+  };
+
+  // 取り出し忘れたものを焦げとして終わらせる。新しく終わったものの一覧を返す
+  const autoBurn = (round, now) => {
+    const burned = [];
+    for (const it of round.items) {
+      if (it.removedAt === null && elapsed(round, now) >= it.target + CONFIG.AUTO_BURN_MS) {
+        it.removedAt = now;
+        it.error = now - round.startAt - it.target;
+        it.auto = true;
+        burned.push(it);
+      }
+    }
+    markFinished(round, now);
+    return burned;
+  };
+
+  // ---- 判定 ----
+  // 焼き加減: -1（生）… 0（ちょうど）… +1（焦げ）
+  const doneness = (error) => clamp(error / CONFIG.DONENESS_RANGE_MS, -1, 1);
+
+  // ズレから点数（0〜100）
+  const score = (error) => Math.round(100 * Math.max(0, 1 - Math.abs(error) / CONFIG.SCORE_ZERO_MS));
+
+  // 一言の判定
+  const verdict = (error) => {
+    if (Math.abs(error) <= CONFIG.PERFECT_MS) return { text: "ぴったり！", type: "perfect" };
+    if (error < 0) return { text: Math.abs(error) < 500 ? "少し早い" : "早すぎ（生焼け）", type: "early" };
+    return { text: error < 500 ? "少し遅い" : "遅すぎ（焦げ）", type: "late" };
+  };
+
+  const rankOf = (avg) => CONFIG.RANKS.find((r) => avg >= r.min);
+
+  // ---- 結果のまとめ ----
+  const summary = (round) => {
+    const items = round.items.map((it) => ({
+      ...it,
+      score: score(it.error),
+      verdict: verdict(it.error),
+      ratio: it.error / it.target, // 目標時間に対するズレの割合
+    }));
+    const total = items.reduce((s, it) => s + it.score, 0);
+    const avg = total / items.length;
+    const meanError = items.reduce((s, it) => s + it.error, 0) / items.length;
+
+    // くせ（全体として早いか遅いか）
+    let habit = "早すぎず遅すぎず、バランスのいい感覚です。";
+    if (meanError <= -150) habit = `平均 ${fmtSigned(meanError)}。せっかちで、早めに取り出すくせがあります。`;
+    else if (meanError >= 150) habit = `平均 ${fmtSigned(meanError)}。のんびり派で、遅めに取り出すくせがあります。`;
+
+    // 長い時間ほどズレが大きいか（2品以上のとき）
+    let scale = "";
+    if (items.length >= 2) {
+      const sorted = [...items].sort((a, b) => a.target - b.target);
+      const shortErr = Math.abs(sorted[0].error);
+      const longErr = Math.abs(sorted[sorted.length - 1].error);
+      scale = longErr > shortErr
+        ? "長い時間ほど大きくずれました。人の時間感覚は、数える時間が長いほどズレも大きくなると言われています。"
+        : "長い時間でもズレが広がりませんでした。最後まで集中して数えられています。";
+    }
+
+    // 取り出し忘れがあったときは、くせの分析より操作の案内を優先する
+    if (items.some((it) => it.auto)) {
+      habit = "取り出し忘れがありました。キー（A・S・D・F）か、フライパンのクリックで取り出せます。";
+      scale = "";
+    }
+
+    return { items, total, avg, rank: rankOf(avg), meanError, habit, scale };
+  };
+
+  return { fmtSec, fmtSigned, fmtTarget, newRound, phase, elapsed, remove, autoBurn, doneness, score, verdict, rankOf, summary };
 })();
