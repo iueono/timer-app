@@ -83,6 +83,8 @@
     // カウントダウンの音（3・2・1 と、焼き始めの合図）
     for (let k = 3; k >= 1; k--) beep(CONFIG.BEEP_COUNT_HZ, 0.12, startAt - k * 1000);
     beep(CONFIG.BEEP_START_HZ, 0.4, startAt, 0.35);
+    // エクストラ：あとから閉まるフタの音
+    for (const it of level.items) if (it.lid) beep(CONFIG.BEEP_LID_HZ, 0.15, startAt + it.lid, 0.3);
     bindKitchen();
   };
 

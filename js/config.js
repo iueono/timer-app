@@ -8,7 +8,10 @@ const CONFIG = {
     bacon: { name: "ベーコン", cook: "焼く" },
   },
 
-  // レベルごとのレシピ（target: ちょうどよい焼き時間 [ミリ秒]）
+  // レベルごとのレシピ
+  //   target: ちょうどよい焼き時間 [ミリ秒]
+  //   lid:    焼き始めの合図から、その食材のフタが閉まるまで [ミリ秒]（書かなければ 0 = 合図と同時）
+  //           フタが閉まった瞬間から、その食材の焼き時間を数える
   LEVELS: [
     { id: 1, name: "練習", note: "まずは1つだけ", items: [{ key: "patty", target: 5000 }] },
     { id: 2, name: "2品同時", note: "短い時間と長い時間", items: [{ key: "bun", target: 3000 }, { key: "patty", target: 8000 }] },
@@ -19,6 +22,17 @@ const CONFIG = {
     {
       id: 4, name: "4品同時", note: "近い時間で迷う",
       items: [{ key: "bun", target: 4000 }, { key: "cheese", target: 6000 }, { key: "bacon", target: 7000 }, { key: "patty", target: 9000 }],
+    },
+    {
+      // エクストラ：フタを閉める時刻も4品でばらばら。取り出す順番は、フタを閉めた順とも焼き時間の順とも違う
+      //   パティ 0秒+9秒=9秒、ベーコン 1秒+6秒=7秒、チーズ 2秒+4秒=6秒、バンズ 3秒+5秒=8秒
+      id: 5, name: "エクストラ", note: "フタの時間もばらばら", extra: true,
+      items: [
+        { key: "patty", target: 9000, lid: 0 },
+        { key: "bacon", target: 6000, lid: 1000 },
+        { key: "cheese", target: 4000, lid: 2000 },
+        { key: "bun", target: 5000, lid: 3000 },
+      ],
     },
   ],
 
@@ -71,6 +85,7 @@ const CONFIG = {
   // 音（周波数 Hz）
   BEEP_COUNT_HZ: 660,
   BEEP_START_HZ: 990,
+  BEEP_LID_HZ: 880, // エクストラで、あとからフタが閉まるとき
   POP_HZ: 520,
 
   // ベストスコアの保存先（localStorage のキー）
