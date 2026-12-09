@@ -198,15 +198,51 @@ const Draw = (() => {
     g.roundRect(-w * 0.08, -h * 1.05, w * 0.16, w * 0.07, w * 0.03).fill(0x3a3a40); // つまみ
   };
 
-  // ---- 準備中の画面（タイトル画面ができるまでの仮の画面） ----
-  const showPlaceholder = (message) => {
+  // ---- タイトル画面 ----
+  // 戻り値: レベルごとのボタン
+  const showTitle = (best) => {
     const root = clearScene();
     const { width: W, height: H } = app.screen;
-    const t = text("同時調理キッチン", 44, C.text, { bold: true, anchor: [0.5, 0.5] });
-    t.position.set(W / 2, H / 2 - 30);
-    const m = text(message, 18, C.sub, { anchor: [0.5, 0.5], align: "center" });
-    m.position.set(W / 2, H / 2 + 30);
-    root.addChild(t, m);
+    const compact = W < 720;
+
+    const title = text("同時調理キッチン", compact ? 34 : 52, C.text, { bold: true, anchor: [0.5, 0] });
+    title.position.set(W / 2, H * 0.07);
+    const lead = text(
+      "パティ、バンズ、チーズを同時に焼き始めます。\nタイマーはすぐ消えるので、それぞれの焼き時間を頭の中で数えて、\nちょうどの瞬間に取り出してください。",
+      compact ? 14 : 17, C.sub, { anchor: [0.5, 0], align: "center", wrap: W * 0.9, lineHeight: compact ? 22 : 28 },
+    );
+    lead.position.set(W / 2, title.y + title.height + 16);
+    root.addChild(title, lead);
+
+    // 調理中のハンバーガーの飾り
+    const deco = new PIXI.Graphics();
+    const dw = compact ? 90 : 120;
+    drawBurger(deco, W / 2, lead.y + lead.height + dw * 0.9, dw, [
+      { key: "bun", error: 0 }, { key: "patty", error: 0 }, { key: "cheese", error: 0 },
+    ]);
+    root.addChild(deco);
+
+    const cols = compact ? 2 : 4;
+    const bw = Math.min(220, (W - 40 - (cols - 1) * 16) / cols);
+    const bh = 132;
+    const top = lead.y + lead.height + dw * 1.25;
+    const buttons = CONFIG.LEVELS.map((lv, i) => {
+      const recipe = lv.items.map((it) => `${CONFIG.INGREDIENTS[it.key].name}${it.target / 1000}秒`).join(" ");
+      const b = best[lv.id];
+      const sub = `${lv.note}\n${recipe}\n${b !== undefined ? `ベスト ${b}点` : "未挑戦"}`;
+      const btn = button(`Lv.${lv.id} ${lv.name}`, bw, bh, { sub, primary: lv.id === 3 });
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const totalW = cols * bw + (cols - 1) * 16;
+      btn.position.set(W / 2 - totalW / 2 + bw / 2 + col * (bw + 16), top + bh / 2 + row * (bh + 16));
+      root.addChild(btn);
+      return btn;
+    });
+
+    const hint = text("キーボードの 1〜4 でもレベルを選べます", 13, C.sub, { anchor: [0.5, 1] });
+    hint.position.set(W / 2, H - 14);
+    root.addChild(hint);
+    return buttons;
   };
 
   // ---- キッチン画面 ----
@@ -403,5 +439,5 @@ const Draw = (() => {
     return { retry, back };
   };
 
-  return { init, showPlaceholder, showKitchen, updateKitchen, showResult };
+  return { init, showTitle, showKitchen, updateKitchen, showResult };
 })();
