@@ -1,0 +1,91 @@
+// clock.js のテスト（Node.js で実行: node --test tests/）
+// config.js と clock.js はブラウザ用の普通のスクリプトなので、vm で読み込んで中の CONFIG と Clock を取り出す
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const ctx = vm.createContext({});
+for (const f of ["config.js", "clock.js"]) {
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", f), "utf8"), ctx);
+}
+const { CONFIG, Clock } = vm.runInContext("({ CONFIG, Clock })", ctx);
+const level3 = CONFIG.LEVELS[2];
+
+test("ズレ = 取り出した時刻 − 焼き始め − 目標時間", () => {
+  const r = Clock.newRound(level3, 1000);
+  Clock.remove(r, 0, 1000 + 3000 + 120); // バンズ 3秒 → 0.12秒遅い
+  Clock.remove(r, 2, 1000 + 10000 - 450); // パティ 10秒 → 0.45秒早い
+  assert.equal(r.items[0].error, 120);
+  assert.equal(r.items[2].error, -450);
+  assert.equal(Clock.phase(r, 20000), "cooking");
+});
+
+test("焼き始める前と、取り出し済みのものは取り出せない", () => {
+  const r = Clock.newRound(level3, 5000);
+  assert.equal(Clock.remove(r, 0, 4999), null);
+  assert.ok(Clock.remove(r, 0, 8000));
+  assert.equal(Clock.remove(r, 0, 9000), null);
+  assert.equal(r.items[0].error, 0);
+});
+
+test("全部取り出したら done", () => {
+  const r = Clock.newRound(level3, 0);
+  Clock.remove(r, 0, 3000);
+  Clock.remove(r, 1, 5000);
+  assert.equal(Clock.phase(r, 5000), "cooking");
+  Clock.remove(r, 2, 10000);
+  assert.equal(Clock.phase(r, 10000), "done");
+  assert.equal(r.finishedAt, 10000);
+});
+
+test("取り出し忘れは目標 + AUTO_BURN_MS で自動的に焦げて終わる", () => {
+  const r = Clock.newRound(level3, 0);
+  assert.equal(Clock.autoBurn(r, 3000 + CONFIG.AUTO_BURN_MS - 1).length, 0);
+  const burned = Clock.autoBurn(r, 3000 + CONFIG.AUTO_BURN_MS);
+  assert.equal(burned.length, 1);
+  assert.equal(burned[0].key, "bun");
+  assert.equal(burned[0].auto, true);
+  assert.equal(Clock.score(burned[0].error), 0);
+});
+
+test("点数と焼き加減", () => {
+  assert.equal(Clock.score(0), 100);
+  assert.equal(Clock.score(750), 50);
+  assert.equal(Clock.score(-750), 50);
+  assert.equal(Clock.score(5000), 0);
+  assert.equal(Clock.doneness(0), 0);
+  assert.equal(Clock.doneness(-99999), -1);
+  assert.equal(Clock.doneness(99999), 1);
+  assert.equal(Clock.verdict(30).type, "perfect");
+  assert.equal(Clock.verdict(-800).type, "early");
+  assert.equal(Clock.verdict(800).type, "late");
+});
+
+test("結果のまとめ: 平均点・称号・くせ", () => {
+  const r = Clock.newRound(level3, 0);
+  Clock.remove(r, 0, 3000 - 300);
+  Clock.remove(r, 1, 5000 - 300);
+  Clock.remove(r, 2, 10000 - 900);
+  const s = Clock.summary(r);
+  assert.equal(s.items.length, 3);
+  assert.equal(s.total, 80 + 80 + 40);
+  assert.equal(s.rank.title, CONFIG.RANKS.find((x) => s.avg >= x.min).title);
+  assert.match(s.habit, /せっかち/);
+  assert.match(s.scale, /長い時間ほど/);
+});
+
+test("表示用の文字", () => {
+  assert.equal(Clock.fmtSigned(123), "+0.123秒");
+  assert.equal(Clock.fmtSigned(-1500), "-1.500秒");
+  assert.equal(Clock.fmtTarget(10000), "10秒");
+});
+
+test("取り出し忘れがあれば、くせの分析ではなく操作の案内を出す", () => {
+  const r = Clock.newRound(level3, 0);
+  Clock.autoBurn(r, 99999);
+  const s = Clock.summary(r);
+  assert.match(s.habit, /取り出し忘れ/);
+  assert.equal(s.scale, "");
+});
