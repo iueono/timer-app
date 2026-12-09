@@ -163,6 +163,26 @@ const Draw = (() => {
     else if (key === "bacon") drawBacon(g, x, y, w, d);
   };
 
+  // ハンバーガーを積み上げて描く（結果画面）。items は summary の items
+  const drawBurger = (g, x, y, w, items) => {
+    const get = (key) => items.find((it) => it.key === key);
+    // お皿
+    g.ellipse(x, y + w * 0.04, w * 0.85, w * 0.12).fill(0xf2efe8);
+    g.ellipse(x, y + w * 0.02, w * 0.62, w * 0.07).fill(0xe2ded5);
+    let top = y;
+    const bun = get("bun");
+    if (bun) top -= drawBunBottom(g, x, top, w, Clock.doneness(bun.error));
+    for (const key of ["patty", "cheese", "bacon"]) {
+      const it = get(key);
+      if (!it) continue;
+      const d = Clock.doneness(it.error);
+      if (key === "patty") top -= drawPatty(g, x, top, w, d);
+      if (key === "cheese") top -= drawCheese(g, x, top, w, d);
+      if (key === "bacon") top -= drawBacon(g, x, top, w, d);
+    }
+    if (bun) drawBunTop(g, x, top - w * 0.01, w, Clock.doneness(bun.error));
+  };
+
   // ---- フタとフライパン ----
   const drawPan = (g, w) => {
     g.roundRect(w * 0.46, -w * 0.035, w * 0.42, w * 0.07, w * 0.03).fill(0x2a2a2e); // 取っ手
@@ -297,5 +317,91 @@ const Draw = (() => {
     }
   };
 
-  return { init, showPlaceholder, showKitchen, updateKitchen };
+  // ---- 結果画面 ----
+  // 戻り値: { retry, back } ボタン
+  const showResult = (round, sum, best, isNewBest) => {
+    const root = clearScene();
+    const { width: W, height: H } = app.screen;
+    const wide = W >= 900;
+    const colW = wide ? W / 2 : W;
+
+    // 左：ハンバーガーと称号
+    const bw = Math.min(colW * 0.45, H * 0.28, 260);
+    const g = new PIXI.Graphics();
+    const by = wide ? H * 0.5 : H * 0.3;
+    drawBurger(g, colW / 2, by, bw, sum.items);
+    root.addChild(g);
+
+    const rank = text(sum.rank.title, wide ? 40 : 28, C.accent, { bold: true, anchor: [0.5, 0] });
+    rank.position.set(colW / 2, wide ? H * 0.1 : 16);
+    const score = text(`平均 ${Math.round(sum.avg)} 点${isNewBest ? "　ベスト更新！" : `　（ベスト ${best} 点）`}`, wide ? 20 : 16, C.text, { anchor: [0.5, 0] });
+    score.position.set(colW / 2, rank.y + rank.height + 6);
+    const comment = text(sum.rank.comment, wide ? 16 : 14, C.sub, { anchor: [0.5, 0] });
+    comment.position.set(colW / 2, by + bw * 0.25);
+    root.addChild(rank, score, comment);
+
+    // 右：時間の線（目標と、実際に取り出した時刻）
+    const x0 = wide ? W / 2 + 20 : 20;
+    const cw = (wide ? W / 2 : W) - 60;
+    let y = wide ? H * 0.12 : comment.y + 40;
+    const head = text("それぞれの時間の流れ", 18, C.text, { bold: true });
+    head.position.set(x0, y);
+    root.addChild(head);
+    y += 36;
+
+    const maxT = Math.max(...sum.items.map((it) => Math.max(it.target, it.target + it.error))) + 1000;
+    const labelW = 110;
+    const sx = (ms) => x0 + labelW + ((cw - labelW) * ms) / maxT;
+    const chart = new PIXI.Graphics();
+    root.addChild(chart);
+    // 目盛り（1秒ごと）
+    const rowsH = sum.items.length * 46;
+    for (let s = 0; s * 1000 <= maxT; s++) {
+      const gx = sx(s * 1000);
+      chart.moveTo(gx, y - 4).lineTo(gx, y + rowsH).stroke({ width: 1, color: 0xffffff, alpha: s % 5 === 0 ? 0.25 : 0.08 });
+      if (s % (maxT > 10000 ? 2 : 1) === 0) {
+        const tl = text(`${s}`, 11, C.sub, { anchor: [0.5, 0], mono: true });
+        tl.position.set(gx, y + rowsH + 4);
+        root.addChild(tl);
+      }
+    }
+    sum.items.forEach((it, i) => {
+      const ry = y + i * 46 + 18;
+      const name = text(it.name, 15, C.text, { bold: true, anchor: [0, 0.5] });
+      name.position.set(x0, ry - 6);
+      const pts = text(`${it.score}点`, 12, C.sub, { anchor: [0, 0.5] });
+      pts.position.set(x0, ry + 11);
+      root.addChild(name, pts);
+      const col = VERDICT_COLOR[it.verdict.type];
+      chart.moveTo(sx(0), ry).lineTo(sx(it.target + it.error), ry).stroke({ width: 6, color: col, alpha: 0.35, cap: "round" });
+      // 目標の印
+      chart.moveTo(sx(it.target), ry - 13).lineTo(sx(it.target), ry + 13).stroke({ width: 3, color: 0xffffff });
+      // 取り出した印
+      chart.circle(sx(it.target + it.error), ry, 7).fill(col);
+      const e = text(Clock.fmtSigned(it.error), 12, col, { anchor: [0.5, 1], mono: true });
+      e.position.set(sx(it.target + it.error), ry - 10);
+      root.addChild(e);
+    });
+    y += rowsH + 26;
+    const axis = text("秒（白い線が目標、丸が取り出した瞬間）", 12, C.sub);
+    axis.position.set(x0 + labelW, y);
+    root.addChild(axis);
+    y += 30;
+
+    const notes = text(`${sum.habit}\n${sum.scale}`, 14, C.text, { wrap: cw, lineHeight: 22 });
+    notes.position.set(x0, y);
+    root.addChild(notes);
+    y += notes.height + 22;
+
+    const bw2 = Math.min(190, (W - 60) / 2);
+    const retry = button("もう一度 [Enter]", bw2, 50, { primary: true, size: bw2 < 180 ? 15 : 17 });
+    const back = button("レベル選択 [Esc]", bw2, 50, { size: bw2 < 180 ? 15 : 17 });
+    const btnY = Math.min(H - 40, Math.max(y + 25, wide ? H * 0.8 : y + 25));
+    retry.position.set(x0 + bw2 / 2, btnY);
+    back.position.set(x0 + bw2 * 1.5 + 20, btnY);
+    root.addChild(retry, back);
+    return { retry, back };
+  };
+
+  return { init, showPlaceholder, showKitchen, updateKitchen, showResult };
 })();
