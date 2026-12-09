@@ -1,0 +1,150 @@
+// 全体の組み立て：画面の切りかえ、キー・クリックの操作、音、くり返し処理
+// （config.js → clock.js → draw.js のあとに読み込む）
+(async () => {
+  // ---- PixiJS の準備 ----
+  const app = new PIXI.Application();
+  await app.init({
+    resizeTo: window,
+    background: CONFIG.COLORS.bg,
+    antialias: true,
+    resolution: window.devicePixelRatio || 1,
+    autoDensity: true,
+  });
+  document.getElementById("app").appendChild(app.canvas);
+  // 文字を描く前に Web フォントの読み込みを待つ（読めなくても続ける）
+  try {
+    await Promise.all([document.fonts.load('16px "Zen Kaku Gothic New"'), document.fonts.load('16px "Chivo Mono"')]);
+  } catch (e) { /* 標準のフォントで続ける */ }
+  Draw.init(app);
+
+  // ---- いまの時刻 ----
+  // performance.now() はページを開いた瞬間からのミリ秒で、OS の時計が変わってもずれない。
+  // キー・クリックの event.timeStamp も同じ基準なので、押した瞬間の時刻として使う。
+  const now = () => performance.now();
+  const inputTime = (e) => {
+    const ts = e && typeof e.timeStamp === "number" ? e.timeStamp : NaN;
+    const t = now();
+    // まれに別の基準の値が入るブラウザがあるので、1秒以上離れていたら処理した時刻を使う
+    return Number.isFinite(ts) && ts > 0 && Math.abs(t - ts) < 1000 ? ts : t;
+  };
+
+  // ---- ベストスコア ----
+  const loadBest = () => {
+    try { return JSON.parse(localStorage.getItem(CONFIG.STORAGE_KEY)) || {}; } catch (e) { return {}; }
+  };
+  const saveBest = (best) => {
+    try { localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(best)); } catch (e) { /* 保存できなくても遊べる */ }
+  };
+  let best = loadBest();
+
+  // ---- 音 ----
+  let audioCtx = null;
+  const ensureAudio = () => {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+    } catch (e) { audioCtx = null; }
+  };
+  // at: 鳴らしたい時刻（performance.now() の基準）。音が耳に届くまでの遅れ（outputLatency）のぶん早めに予約する
+  const beep = (freq, dur, at = now(), vol = 0.3) => {
+    if (!audioCtx) return;
+    const latency = audioCtx.outputLatency || audioCtx.baseLatency || 0;
+    const t = Math.max(audioCtx.currentTime, audioCtx.currentTime + (at - now()) / 1000 - latency);
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = "sine";
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  };
+
+  // ---- 画面の状態 ----
+  const S = { scene: "title", level: null, round: null, sum: null, isNewBest: false };
+
+  const showTitle = () => {
+    S.scene = "title";
+    Draw.showTitle(best).forEach((btn, i) => btn.on("pointertap", () => startLevel(CONFIG.LEVELS[i])));
+  };
+
+  const bindKitchen = () => {
+    Draw.showKitchen(S.round).forEach((box, i) => box.on("pointerdown", (e) => takeOut(i, inputTime(e.nativeEvent || e))));
+  };
+
+  const startLevel = (level) => {
+    ensureAudio();
+    const startAt = now() + CONFIG.COUNTDOWN_MS;
+    S.scene = "kitchen";
+    S.level = level;
+    S.round = Clock.newRound(level, startAt);
+    // カウントダウンの音（3・2・1 と、焼き始めの合図）
+    for (let k = 3; k >= 1; k--) beep(CONFIG.BEEP_COUNT_HZ, 0.12, startAt - k * 1000);
+    beep(CONFIG.BEEP_START_HZ, 0.4, startAt, 0.35);
+    bindKitchen();
+  };
+
+  const takeOut = (index, t) => {
+    if (S.scene !== "kitchen") return;
+    if (Clock.remove(S.round, index, t)) beep(CONFIG.POP_HZ, 0.15);
+  };
+
+  const showResult = () => {
+    S.scene = "result";
+    if (!S.sum) {
+      S.sum = Clock.summary(S.round);
+      const score = Math.round(S.sum.avg);
+      const prev = best[S.level.id];
+      S.isNewBest = prev === undefined || score > prev;
+      if (S.isNewBest) {
+        best = { ...best, [S.level.id]: score };
+        saveBest(best);
+      }
+      [523, 659, 784].forEach((f, i) => beep(f, 0.25, now() + i * 120, 0.2));
+    }
+    const { retry, back } = Draw.showResult(S.round, S.sum, best[S.level.id], S.isNewBest);
+    retry.on("pointertap", () => { S.sum = null; startLevel(S.level); });
+    back.on("pointertap", () => { S.sum = null; showTitle(); });
+  };
+
+  // ---- キーボード ----
+  window.addEventListener("keydown", (e) => {
+    if (e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (S.scene === "title") {
+      const n = Number(k);
+      if (n >= 1 && n <= CONFIG.LEVELS.length) startLevel(CONFIG.LEVELS[n - 1]);
+    } else if (S.scene === "kitchen") {
+      const i = CONFIG.KEYS.indexOf(k);
+      if (i >= 0 && i < S.round.items.length) takeOut(i, inputTime(e));
+      if (k === "escape") showTitle();
+    } else if (S.scene === "result") {
+      if (k === "enter") { S.sum = null; startLevel(S.level); }
+      if (k === "escape") { S.sum = null; showTitle(); }
+    }
+  });
+
+  // ---- 画面の大きさが変わったら描き直す ----
+  let resizeTimer = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (S.scene === "title") showTitle();
+      else if (S.scene === "kitchen") bindKitchen();
+      else showResult();
+    }, 150);
+  });
+
+  // ---- くり返し処理（1秒に約60回） ----
+  app.ticker.add(() => {
+    if (S.scene !== "kitchen") return;
+    const t = now();
+    if (Clock.autoBurn(S.round, t).length) beep(220, 0.3);
+    Draw.updateKitchen(S.round, t);
+    if (Clock.phase(S.round, t) === "done" && t - S.round.finishedAt >= CONFIG.RESULT_DELAY_MS) showResult();
+  });
+
+  showTitle();
+})();

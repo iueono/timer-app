@@ -1,0 +1,78 @@
+// 設定：アプリ全体で使う決まった値をまとめる（処理は書かない）
+const CONFIG = {
+  // 食材（name: 表示名、cook: 焼くときの言い方）
+  INGREDIENTS: {
+    bun: { name: "バンズ", cook: "焼く" },
+    patty: { name: "パティ", cook: "焼く" },
+    cheese: { name: "チーズ", cook: "溶かす" },
+    bacon: { name: "ベーコン", cook: "焼く" },
+  },
+
+  // レベルごとのレシピ（target: ちょうどよい焼き時間 [ミリ秒]）
+  LEVELS: [
+    { id: 1, name: "練習", note: "まずは1つだけ", items: [{ key: "patty", target: 5000 }] },
+    { id: 2, name: "2品同時", note: "短い時間と長い時間", items: [{ key: "bun", target: 3000 }, { key: "patty", target: 8000 }] },
+    {
+      id: 3, name: "3品同時", note: "定番チーズバーガー",
+      items: [{ key: "bun", target: 3000 }, { key: "cheese", target: 5000 }, { key: "patty", target: 10000 }],
+    },
+    {
+      id: 4, name: "4品同時", note: "近い時間で迷う",
+      items: [{ key: "bun", target: 4000 }, { key: "cheese", target: 6000 }, { key: "bacon", target: 7000 }, { key: "patty", target: 9000 }],
+    },
+  ],
+
+  // フライパンを取り出すキー（左から順に）
+  KEYS: ["a", "s", "d", "f"],
+
+  // カウントダウンの長さ（スタートを押してから焼き始めるまで）
+  COUNTDOWN_MS: 3000,
+  // 焼き始めてから経過時間を見せる長さ。そのあとは頭の中で数える
+  SHOW_ELAPSED_MS: 1000,
+  // 目標より この時間 遅れても取り出さないと、自動で焦げて終わる
+  AUTO_BURN_MS: 4000,
+  // 全部取り出してから結果画面に移るまで
+  RESULT_DELAY_MS: 1400,
+
+  // 判定
+  PERFECT_MS: 50, // この範囲なら「ぴったり」
+  SCORE_ZERO_MS: 1500, // ズレがこれ以上なら 0 点
+  DONENESS_RANGE_MS: 1500, // 焼き色が最も生／最も焦げになるズレ
+
+  // 平均点ごとの称号（上から順に判定）
+  RANKS: [
+    { min: 95, title: "神の体内時計", comment: "人間ばなれした時間感覚！" },
+    { min: 85, title: "一流シェフ", comment: "お店に出せる焼き加減です。" },
+    { min: 70, title: "腕のいいコック", comment: "あと少しで一流。" },
+    { min: 50, title: "見習いコック", comment: "同時に数えるのはむずかしい。" },
+    { min: 25, title: "まかない担当", comment: "食べられなくはない…かも。" },
+    { min: 0, title: "焦げ職人", comment: "頭の中の時計が迷子です。" },
+  ],
+
+  // 色
+  COLORS: {
+    bg: 0x1b1512,
+    counter: 0x2a211c,
+    stove: 0x3a3a40,
+    pan: 0x1c1c20,
+    panRim: 0x55555e,
+    lid: 0xc9ced8,
+    text: 0xfff6e8,
+    sub: 0xbfae9c,
+    accent: 0xffb14a,
+    early: 0x6fb7ff, // 早すぎ
+    late: 0xff6b5b, // 遅すぎ
+    perfect: 0x7ee08a,
+  },
+  FONT: ["Zen Kaku Gothic New", "Hiragino Sans", "Meiryo", "sans-serif"],
+  // 等幅フォント。最後の monospace だけに頼ると PixiJS の文字幅の計算がずれて文字が欠けるので、実在するフォントを並べる
+  FONT_MONO: ["Chivo Mono", "Menlo", "Consolas", "DejaVu Sans Mono", "Courier New", "monospace"],
+
+  // 音（周波数 Hz）
+  BEEP_COUNT_HZ: 660,
+  BEEP_START_HZ: 990,
+  POP_HZ: 520,
+
+  // ベストスコアの保存先（localStorage のキー）
+  STORAGE_KEY: "simul-kitchen-best",
+};
