@@ -28,6 +28,15 @@
     return Number.isFinite(ts) && ts > 0 && Math.abs(t - ts) < 1000 ? ts : t;
   };
 
+  // ---- ベストスコア ----
+  const loadBest = () => {
+    try { return JSON.parse(localStorage.getItem(CONFIG.STORAGE_KEY)) || {}; } catch (e) { return {}; }
+  };
+  const saveBest = (best) => {
+    try { localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(best)); } catch (e) { /* 保存できなくても遊べる */ }
+  };
+  let best = loadBest();
+
   // ---- 音 ----
   let audioCtx = null;
   const ensureAudio = () => {
@@ -82,8 +91,23 @@
     if (Clock.remove(S.round, index, t)) beep(CONFIG.POP_HZ, 0.15);
   };
 
-  // 結果画面ができるまでは、全部取り出したら最初の画面に戻る
-  const showResult = () => showTitle();
+  const showResult = () => {
+    S.scene = "result";
+    if (!S.sum) {
+      S.sum = Clock.summary(S.round);
+      const score = Math.round(S.sum.avg);
+      const prev = best[S.level.id];
+      S.isNewBest = prev === undefined || score > prev;
+      if (S.isNewBest) {
+        best = { ...best, [S.level.id]: score };
+        saveBest(best);
+      }
+      [523, 659, 784].forEach((f, i) => beep(f, 0.25, now() + i * 120, 0.2));
+    }
+    const { retry, back } = Draw.showResult(S.round, S.sum, best[S.level.id], S.isNewBest);
+    retry.on("pointertap", () => { S.sum = null; startLevel(S.level); });
+    back.on("pointertap", () => { S.sum = null; showTitle(); });
+  };
 
   // ---- キーボード ----
   window.addEventListener("keydown", (e) => {
