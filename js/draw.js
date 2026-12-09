@@ -60,7 +60,7 @@ const Draw = (() => {
     const paint = (hover) => {
       bg.clear().roundRect(-w / 2, -h / 2, w, h, 14)
         .fill({ color: opts.primary ? C.accent : 0x3b2f28, alpha: hover ? 1 : 0.92 })
-        .stroke({ width: 2, color: opts.primary ? 0xffd08a : 0x5a4a40 });
+        .stroke({ width: 2, color: opts.primary ? 0xffd08a : opts.extra ? C.late : 0x5a4a40 });
     };
     paint(false);
     const t = text(label, opts.size || 20, opts.primary ? 0x2a1a0c : C.text, { bold: true, anchor: [0.5, 0.5] });
@@ -230,16 +230,18 @@ const Draw = (() => {
       const recipe = lv.items.map((it) => `${CONFIG.INGREDIENTS[it.key].name}${it.target / 1000}秒`).join(" ");
       const b = best[lv.id];
       const sub = `${lv.note}\n${recipe}\n${b !== undefined ? `ベスト ${b}点` : "未挑戦"}`;
-      const btn = button(`Lv.${lv.id} ${lv.name}`, bw, bh, { sub, primary: lv.id === 3 });
+      const btn = button(`Lv.${lv.id} ${lv.name}`, bw, bh, { sub, primary: lv.id === 3, extra: lv.extra });
       const col = i % cols;
       const row = Math.floor(i / cols);
-      const totalW = cols * bw + (cols - 1) * 16;
+      // 最後の段は、ボタンの数に合わせて中央にそろえる
+      const inRow = Math.min(cols, CONFIG.LEVELS.length - row * cols);
+      const totalW = inRow * bw + (inRow - 1) * 16;
       btn.position.set(W / 2 - totalW / 2 + bw / 2 + col * (bw + 16), top + bh / 2 + row * (bh + 16));
       root.addChild(btn);
       return btn;
     });
 
-    const hint = text("キーボードの 1〜4 でもレベルを選べます", 13, C.sub, { anchor: [0.5, 1] });
+    const hint = text(`キーボードの 1〜${CONFIG.LEVELS.length} でもレベルを選べます`, 13, C.sub, { anchor: [0.5, 1] });
     hint.position.set(W / 2, H - 14);
     root.addChild(hint);
     return buttons;
@@ -264,7 +266,7 @@ const Draw = (() => {
     header.position.set(W / 2, 18);
     const big = text("", Math.min(96, H * 0.12), C.text, { bold: true, anchor: [0.5, 0.5], mono: true });
     big.position.set(W / 2, H * 0.2);
-    const msg = text("", 18, C.sub, { anchor: [0.5, 0.5], align: "center" });
+    const msg = text("", 18, C.sub, { anchor: [0.5, 0.5], align: "center", wrap: W - 32 });
     msg.position.set(W / 2, H * 0.2 + Math.min(96, H * 0.12) * 0.75);
     root.addChild(header, big, msg);
 
@@ -283,9 +285,18 @@ const Draw = (() => {
       label.y = pw * 0.3;
       const key = text(`[${CONFIG.KEYS[i].toUpperCase()}] で取り出す`, Math.max(11, pw * 0.07), C.sub, { anchor: [0.5, 0] });
       key.y = label.y + label.height + 4;
+      const parts = [pan, food, steam, lid, label, key];
+      if (round.level.extra) {
+        // 狭い画面では短く書く
+        const s = it.lid / 1000;
+        const note = pw >= 120 ? (it.lid ? `フタは合図の${s}秒後` : "フタは合図と同時") : `フタ +${s}秒`;
+        const lidNote = text(note, Math.max(11, pw * 0.07), C.accent, { anchor: [0.5, 0] });
+        lidNote.y = key.y + key.height + 2;
+        parts.push(lidNote);
+      }
       const result = text("", Math.max(13, pw * 0.09), C.text, { bold: true, anchor: [0.5, 1], align: "center" });
       result.y = -pw * 0.62;
-      box.addChild(pan, food, steam, lid, label, key, result);
+      box.addChild(...parts, result);
       box.eventMode = "static";
       box.cursor = "pointer";
       box.hitArea = new PIXI.Rectangle(-pw * 0.55, -pw * 0.75, pw * 1.3, pw * 1.3);
@@ -306,14 +317,17 @@ const Draw = (() => {
     // 上の大きな表示
     if (phase === "countdown") {
       K.big.text = String(Math.ceil(-el / 1000));
-      K.msg.text = "フタを閉めたら焼き始め。それぞれの時間を数えよう";
+      K.msg.text = round.level.extra
+        ? "フタが閉まった瞬間から、それぞれの時間を数えよう"
+        : "フタを閉めたら焼き始め。それぞれの時間を数えよう";
     } else if (phase === "cooking") {
       if (el < CONFIG.SHOW_ELAPSED_MS) {
         K.big.text = (el / 1000).toFixed(2);
         K.msg.text = "焼き始め！";
       } else {
         K.big.text = "?.??";
-        K.msg.text = "ここからは頭の中で数えて！";
+        const waiting = round.items.some((it) => Clock.itemElapsed(round, it, now) < 0);
+        K.msg.text = waiting ? "フタが閉まる瞬間を見のがさないで！" : "ここからは頭の中で数えて！";
       }
     } else {
       K.big.text = "完成！";
@@ -323,17 +337,18 @@ const Draw = (() => {
     for (const p of K.pans) {
       const it = p.item;
       const w = p.w;
-      // フタの位置: 焼く前は上に浮いている → 焼き始めで閉まる → 取り出すと上がる
+      // フタの位置: 焼く前は上に浮いている → その食材の焼き始めで閉まる → 取り出すと上がる
+      const ie = Clock.itemElapsed(round, it, now);
       let lift;
-      if (phase === "countdown") lift = 1;
-      else if (it.removedAt === null) lift = Math.max(0, 1 - el / 200);
-      else lift = Math.min(1, (now - it.removedAt) / 250);
+      if (it.removedAt !== null) lift = Math.min(1, (now - it.removedAt) / 250);
+      else if (phase === "countdown" || ie < 0) lift = 1;
+      else lift = Math.max(0, 1 - ie / 200);
       p.lid.y = -lift * w * 0.55;
       p.lid.alpha = it.removedAt !== null ? 1 - lift : 1;
 
       // 湯気（焼いている間だけ。焼き加減のヒントにならないよう、どの食材も同じ動き）
       p.steam.clear();
-      if (phase !== "countdown" && it.removedAt === null) {
+      if (phase !== "countdown" && it.removedAt === null && ie >= 0) {
         for (let k = 0; k < 5; k++) {
           const t = (now / 1500 + k / 5 + it.index * 0.37) % 1;
           p.steam.circle(Math.sin(t * 6 + k) * w * 0.05 + (k - 2) * w * 0.06, -w * 0.5 - t * w * 0.45, w * (0.015 + t * 0.03))
@@ -385,7 +400,8 @@ const Draw = (() => {
     root.addChild(head);
     y += 36;
 
-    const maxT = Math.max(...sum.items.map((it) => Math.max(it.target, it.target + it.error))) + 1000;
+    // 横軸は焼き始めの合図からの時間。各食材の線は、フタを閉めた時刻（lid）から始まる
+    const maxT = Math.max(...sum.items.map((it) => it.lid + Math.max(it.target, it.target + it.error))) + 1000;
     const labelW = 110;
     const sx = (ms) => x0 + labelW + ((cw - labelW) * ms) / maxT;
     const chart = new PIXI.Graphics();
@@ -409,17 +425,20 @@ const Draw = (() => {
       pts.position.set(x0, ry + 11);
       root.addChild(name, pts);
       const col = VERDICT_COLOR[it.verdict.type];
-      chart.moveTo(sx(0), ry).lineTo(sx(it.target + it.error), ry).stroke({ width: 6, color: col, alpha: 0.35, cap: "round" });
+      const end = it.lid + it.target + it.error; // 取り出した時刻
+      chart.moveTo(sx(it.lid), ry).lineTo(sx(end), ry).stroke({ width: 6, color: col, alpha: 0.35, cap: "round" });
+      // フタを閉めた印（合図より遅いときだけ）
+      if (it.lid > 0) chart.moveTo(sx(it.lid), ry - 7).lineTo(sx(it.lid), ry + 7).stroke({ width: 2, color: C.sub });
       // 目標の印
-      chart.moveTo(sx(it.target), ry - 13).lineTo(sx(it.target), ry + 13).stroke({ width: 3, color: 0xffffff });
+      chart.moveTo(sx(it.lid + it.target), ry - 13).lineTo(sx(it.lid + it.target), ry + 13).stroke({ width: 3, color: 0xffffff });
       // 取り出した印
-      chart.circle(sx(it.target + it.error), ry, 7).fill(col);
+      chart.circle(sx(end), ry, 7).fill(col);
       const e = text(Clock.fmtSigned(it.error), 12, col, { anchor: [0.5, 1], mono: true });
-      e.position.set(sx(it.target + it.error), ry - 10);
+      e.position.set(sx(end), ry - 10);
       root.addChild(e);
     });
     y += rowsH + 26;
-    const axis = text("秒（白い線が目標、丸が取り出した瞬間）", 12, C.sub);
+    const axis = text(round.level.extra ? "秒（線の始まりがフタを閉めた時刻、白い線が目標、丸が取り出した瞬間）" : "秒（白い線が目標、丸が取り出した瞬間）", 12, C.sub, { wrap: cw - labelW });
     axis.position.set(x0 + labelW, y);
     root.addChild(axis);
     y += 30;
