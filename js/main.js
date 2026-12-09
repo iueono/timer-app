@@ -67,7 +67,7 @@
 
   const showTitle = () => {
     S.scene = "title";
-    Draw.showPlaceholder("キーボードの 1〜4 でレベルを選んでスタート");
+    Draw.showTitle(best).forEach((btn, i) => btn.on("pointertap", () => startLevel(CONFIG.LEVELS[i])));
   };
 
   const bindKitchen = () => {
