@@ -8,25 +8,29 @@ const CONFIG = {
     bacon: { name: "ベーコン", cook: "焼く" },
   },
 
-  // レベルごとのレシピ
+  // お店の名前（看板とレシート）
+  SHOP_NAME: "同時調理キッチン",
+  SHOP_SUB: "HAMBURGER",
+
+  // レベルごとのレシピ（menu: 注文票とレシートに出す商品名）
   //   target: ちょうどよい焼き時間 [ミリ秒]
   //   drop:   焼き始めの合図から、その食材をフライパンに入れるまで [ミリ秒]（書かなければ 0 = 合図と同時）
   //           フライパンに入れた瞬間から、その食材の焼き時間を数える
   LEVELS: [
-    { id: 1, name: "練習", note: "まずは1つだけ", items: [{ key: "patty", target: 5000 }] },
-    { id: 2, name: "2品同時", note: "短い時間と長い時間", items: [{ key: "bun", target: 3000 }, { key: "patty", target: 8000 }] },
+    { id: 1, name: "練習", menu: "ハンバーグ単品", note: "まずは1つだけ", items: [{ key: "patty", target: 5000 }] },
+    { id: 2, name: "2品同時", menu: "ハンバーガー", note: "短い時間と長い時間", items: [{ key: "bun", target: 3000 }, { key: "patty", target: 8000 }] },
     {
-      id: 3, name: "3品同時", note: "定番チーズバーガー",
+      id: 3, name: "3品同時", menu: "チーズバーガー", note: "定番の組み合わせ",
       items: [{ key: "bun", target: 3000 }, { key: "cheese", target: 5000 }, { key: "patty", target: 10000 }],
     },
     {
-      id: 4, name: "4品同時", note: "近い時間で迷う",
+      id: 4, name: "4品同時", menu: "ベーコンチーズバーガー", note: "近い時間で迷う",
       items: [{ key: "bun", target: 4000 }, { key: "cheese", target: 6000 }, { key: "bacon", target: 7000 }, { key: "patty", target: 9000 }],
     },
     {
       // エクストラ：フライパンに入れる時刻も4品でばらばら。取り出す順番は、入れた順とも焼き時間の順とも違う
       //   パティ 0秒+9秒=9秒、ベーコン 1秒+6秒=7秒、チーズ 2秒+4秒=6秒、バンズ 3秒+5秒=8秒
-      id: 5, name: "エクストラ", note: "入れる時間もばらばら", extra: true,
+      id: 5, name: "エクストラ", menu: "スペシャルバーガー", note: "入れる時間もばらばら", extra: true,
       items: [
         { key: "patty", target: 9000, drop: 0 },
         { key: "bacon", target: 6000, drop: 1000 },
@@ -67,21 +71,63 @@ const CONFIG = {
     { min: 0, title: "焦げ職人", comment: "頭の中の時計が迷子です。" },
   ],
 
+  // お客さんの感想（結果画面）
+  //   いちばんズレた食材に文句を言い、うまく焼けた食材があればほめる。星の数は平均点から
+  REVIEW: {
+    GOOD_SCORE: 85, // この点数以上の食材はほめる
+    BAD_SCORE: 70, // この点数より低い食材には文句を言う
+    praise: {
+      bun: "バンズがふんわり香ばしい！",
+      patty: "パティが肉汁たっぷり！",
+      cheese: "チーズのとろけ具合がちょうどいい！",
+      bacon: "ベーコンがカリッとしてる！",
+    },
+    early: {
+      bun: "バンズがまだ白っぽいかな…",
+      patty: "パティの中がまだ赤いような…",
+      cheese: "チーズが溶けきってなくて、かたい…",
+      bacon: "ベーコンがふにゃっとしてる…",
+    },
+    late: {
+      bun: "バンズが焦げて苦い…",
+      patty: "パティが焦げてカチカチ…",
+      cheese: "チーズが流れ出して、べちゃべちゃ…",
+      bacon: "ベーコンが真っ黒…",
+    },
+    // 星の数（1〜5）ごとのしめの一言
+    closing: ["", "お店を変えようかな。", "次に期待します。", "まあまあかな。", "また来たいです。", "また絶対来ます！"],
+  },
+
   // 色
+  // ケチャップの赤とマスタードの黄色を中心にした、ハンバーガー屋さんの配色
   COLORS: {
-    bg: 0x1b1512,
-    counter: 0x2a211c,
+    bg: 0x2a1311, // 壁（こげ茶がかった赤）
+    tile: 0x34181a, // 壁のタイル
+    ketchup: 0xd62828,
+    mustard: 0xffc72c,
+    cream: 0xfff3d6,
+    paper: 0xfffaf0, // 注文票・レシートの紙
+    ink: 0x2a1a14, // 紙に書く文字
+    wood: 0x6b3f22, // カウンター
+    woodTop: 0x9a6236,
+    tray: 0xc62a26,
+    star: 0xe39b00, // 紙の上の星（マスタードより濃くして読みやすく）
+    skin: 0xf2c9a0, // お客さんの顔
+    hair: 0x3a2418,
+    shirt: 0x3f6fb5,
     stove: 0x3a3a40,
     pan: 0x1c1c20,
     panRim: 0x55555e,
     text: 0xfff6e8,
     sub: 0xbfae9c,
-    accent: 0xffb14a,
+    accent: 0xffc72c, // マスタード
     early: 0x6fb7ff, // 早すぎ
     late: 0xff6b5b, // 遅すぎ
     perfect: 0x7ee08a,
   },
   FONT: ["Zen Kaku Gothic New", "Hiragino Sans", "Meiryo", "sans-serif"],
+  // 看板・呼び出しに使う、丸くてポップな書体
+  FONT_POP: ["Mochiy Pop One", "Zen Kaku Gothic New", "Hiragino Sans", "Meiryo", "sans-serif"],
   // 等幅フォント。最後の monospace だけに頼ると PixiJS の文字幅の計算がずれて文字が欠けるので、実在するフォントを並べる
   FONT_MONO: ["Chivo Mono", "Menlo", "Consolas", "DejaVu Sans Mono", "Courier New", "monospace"],
 
@@ -90,6 +136,7 @@ const CONFIG = {
   BEEP_START_HZ: 990,
   BEEP_DROP_HZ: 880, // エクストラで、あとから食材をフライパンに入れるとき
   POP_HZ: 520,
+  BELL_HZ: [1319, 1047], // できあがりの呼び出し（ピン・ポーン）
 
   // ベストスコアの保存先（localStorage のキー）
   STORAGE_KEY: "simul-kitchen-best",
