@@ -90,39 +90,39 @@ test("取り出し忘れがあれば、くせの分析ではなく操作の案�
   assert.equal(s.scale, "");
 });
 
-// ---- Lv.5 エクストラ（フタを閉める時刻が食材ごとに違う） ----
+// ---- Lv.5 エクストラ（フライパンに入れる時刻が食材ごとに違う） ----
 const level5 = CONFIG.LEVELS.find((lv) => lv.extra);
 
-test("エクストラ: ズレはフタが閉まった時刻から数える", () => {
+test("エクストラ: ズレはフライパンに入れた時刻から数える", () => {
   const r = Clock.newRound(level5, 1000);
-  const bacon = r.items.findIndex((it) => it.key === "bacon"); // フタ 1秒後、6秒
+  const bacon = r.items.findIndex((it) => it.key === "bacon"); // 1秒後に入れる、6秒
   Clock.remove(r, bacon, 1000 + 1000 + 6000 + 200);
   assert.equal(r.items[bacon].error, 200);
   assert.equal(Clock.itemStart(r, r.items[bacon]), 2000);
 });
 
-test("エクストラ: フタが閉まる前は取り出せない", () => {
+test("エクストラ: フライパンに入れる前は取り出せない", () => {
   const r = Clock.newRound(level5, 0);
-  const bun = r.items.findIndex((it) => it.key === "bun"); // フタ 3秒後
+  const bun = r.items.findIndex((it) => it.key === "bun"); // 3秒後に入れる
   assert.equal(Clock.remove(r, bun, 2999), null);
   assert.ok(Clock.remove(r, bun, 3000));
 });
 
-test("エクストラ: 取り出し忘れは、その食材のフタ + 目標 + AUTO_BURN_MS で焦げる", () => {
+test("エクストラ: 取り出し忘れは、その食材を入れた時刻 + 目標 + AUTO_BURN_MS で焦げる", () => {
   const r = Clock.newRound(level5, 0);
-  // いちばん早く焦げるのはチーズ（フタ 2秒 + 4秒）
+  // いちばん早く焦げるのはチーズ（2秒後に入れる + 4秒）
   assert.equal(Clock.autoBurn(r, 2000 + 4000 + CONFIG.AUTO_BURN_MS - 1).length, 0);
   const burned = Clock.autoBurn(r, 2000 + 4000 + CONFIG.AUTO_BURN_MS);
   assert.deepEqual(burned.map((it) => it.key), ["cheese"]);
   assert.equal(burned[0].error, CONFIG.AUTO_BURN_MS);
 });
 
-test("エクストラ: 4品とも、フタを閉める時刻がちがう", () => {
+test("エクストラ: 4品とも、フライパンに入れる時刻がちがう", () => {
   assert.equal(level5.items.length, 4);
-  assert.equal(new Set(level5.items.map((it) => it.lid)).size, 4);
+  assert.equal(new Set(level5.items.map((it) => it.drop)).size, 4);
 });
 
-test("lid を書かないレベルは、フタが合図と同時（0）", () => {
+test("drop を書かないレベルは、合図と同時にフライパンに入れる（0）", () => {
   const r = Clock.newRound(level3, 500);
-  assert.ok(r.items.every((it) => it.lid === 0 && Clock.itemStart(r, it) === 500));
+  assert.ok(r.items.every((it) => it.drop === 0 && Clock.itemStart(r, it) === 500));
 });

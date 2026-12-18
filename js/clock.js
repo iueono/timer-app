@@ -24,7 +24,7 @@ const Clock = (() => {
       key: it.key,
       name: CONFIG.INGREDIENTS[it.key].name,
       target: it.target,
-      lid: it.lid || 0, // 焼き始めの合図からフタが閉まるまで（この食材の焼き時間はここから数える）
+      drop: it.drop || 0, // 焼き始めの合図からフライパンに入れるまで（この食材の焼き時間はここから数える）
       removedAt: null, // 取り出した時刻
       error: null, // ズレ（+ は遅い、- は早い）[ミリ秒]
       auto: false, // 取り出し忘れて自動で終わったか
@@ -41,16 +41,16 @@ const Clock = (() => {
   // 焼き始めてからの経過時間（焼く前は負の値）
   const elapsed = (round, now) => now - round.startAt;
 
-  // その食材のフタが閉まる時刻（= その食材の焼き始め）
-  const itemStart = (round, it) => round.startAt + it.lid;
-  // その食材を焼いている時間（フタが閉まる前は負の値）
+  // その食材をフライパンに入れる時刻（= その食材の焼き始め）
+  const itemStart = (round, it) => round.startAt + it.drop;
+  // その食材を焼いている時間（フライパンに入れる前は負の値）
   const itemElapsed = (round, it, now) => now - itemStart(round, it);
 
   const markFinished = (round, t) => {
     if (round.finishedAt === null && round.items.every((it) => it.removedAt !== null)) round.finishedAt = t;
   };
 
-  // index 番目を時刻 t に取り出す。取り出せたらその食材を返す（フタが閉まる前・取り出し済みなら null）
+  // index 番目を時刻 t に取り出す。取り出せたらその食材を返す（フライパンに入れる前・取り出し済みなら null）
   const remove = (round, index, t) => {
     const it = round.items[index];
     if (!it || it.removedAt !== null || t < itemStart(round, it)) return null;
