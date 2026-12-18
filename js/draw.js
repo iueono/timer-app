@@ -359,6 +359,46 @@ const Draw = (() => {
     return top + h + 8;
   };
 
+  // お客さんの感想（顔と吹き出し）。(x, y) は左上、w は全体の幅。戻り値は下端の y
+  const drawReview = (root, x, y, w, review) => {
+    const r = 24; // 顔の半径
+    const fx = x + r + 4;
+    const fy = y + r + 8;
+    const g = new PIXI.Graphics();
+    // 服と顔
+    g.roundRect(fx - r * 1.15, fy + r * 0.75, r * 2.3, r * 1.0, r * 0.5).fill(C.shirt);
+    g.circle(fx, fy, r).fill(C.skin);
+    // 髪（上半分と前髪）
+    g.moveTo(fx - r * 1.03, fy - r * 0.05).arc(fx, fy, r * 1.05, Math.PI * 1.03, Math.PI * 1.97)
+      .quadraticCurveTo(fx + r * 0.2, fy - r * 0.2, fx - r * 0.2, fy - r * 0.55)
+      .quadraticCurveTo(fx - r * 0.6, fy - r * 0.2, fx - r * 1.03, fy - r * 0.05).fill(C.hair);
+    // 目と口（星の数で表情が変わる）
+    g.circle(fx - r * 0.35, fy + r * 0.1, r * 0.1).fill(C.ink);
+    g.circle(fx + r * 0.35, fy + r * 0.1, r * 0.1).fill(C.ink);
+    const my = fy + r * 0.45;
+    const curve = review.stars >= 4 ? r * 0.3 : review.stars === 3 ? 0 : -r * 0.25;
+    g.moveTo(fx - r * 0.3, my).quadraticCurveTo(fx, my + curve, fx + r * 0.3, my).stroke({ width: 2.5, color: C.ink, cap: "round" });
+    if (review.stars >= 4) {
+      g.circle(fx - r * 0.6, fy + r * 0.35, r * 0.14).fill({ color: C.ketchup, alpha: 0.3 });
+      g.circle(fx + r * 0.6, fy + r * 0.35, r * 0.14).fill({ color: C.ketchup, alpha: 0.3 });
+    }
+    root.addChild(g);
+
+    // 吹き出し（星と感想）
+    const bx = x + r * 2 + 18;
+    const bw = w - (bx - x);
+    const stars = text("★".repeat(review.stars) + "☆".repeat(5 - review.stars), 16, C.star, { bold: true });
+    const say = text(review.text, 14, C.ink, { wrap: bw - 24, lineHeight: 20 });
+    const bh = 10 + stars.height + 2 + say.height + 10;
+    const bubble = new PIXI.Graphics();
+    bubble.roundRect(bx, y, bw, bh, 12).fill(C.paper);
+    bubble.moveTo(bx, fy - 7).lineTo(bx - 10, fy).lineTo(bx, fy + 7).fill(C.paper); // しっぽ
+    stars.position.set(bx + 12, y + 10);
+    say.position.set(bx + 12, stars.y + stars.height + 2);
+    root.addChild(bubble, stars, say);
+    return Math.max(y + bh, fy + r * 1.75) + 8;
+  };
+
   // ---- タイトル画面 ----
   // 戻り値: レベルごとのボタン
   const showTitle = (best) => {
@@ -672,13 +712,16 @@ const Draw = (() => {
     if (wide) {
       const rw = Math.min(320, colW - 60);
       const receiptBottom = drawReceipt(root, colW / 2, signBottom + 16, rw, round, sum, best, isNewBest);
-      const bw = Math.min(150, (H - receiptBottom - 30) / 1.2);
+      // お客さんの感想は、レシートのすぐ下
+      const vw = Math.min(400, colW - 60);
+      const reviewBottom = drawReview(root, colW / 2 - vw / 2, receiptBottom + 6, vw, sum.review);
+      const bw = Math.min(150, (H - reviewBottom - 30) / 1.2);
       if (bw >= 50) {
         const g = new PIXI.Graphics();
-        drawBurger(g, colW / 2, receiptBottom + bw * 1.05 + 6, bw, sum.items);
+        drawBurger(g, colW / 2, reviewBottom + bw * 1.05 + 6, bw, sum.items);
         root.addChild(g);
       }
-      leftBottom = receiptBottom;
+      leftBottom = reviewBottom;
     } else {
       // 狭い画面：左にレシート、右にハンバーガーを並べる
       const rw = Math.min(260, W * 0.58);
@@ -690,7 +733,8 @@ const Draw = (() => {
       const g = new PIXI.Graphics();
       drawBurger(g, ax + aw / 2, (top + receiptBottom) / 2 + bw * 0.5, bw, sum.items);
       root.addChild(g);
-      leftBottom = receiptBottom;
+      // お客さんの感想は、レシートとハンバーガーの下に横いっぱい
+      leftBottom = drawReview(root, 16, receiptBottom + 4, W - 32, sum.review);
     }
 
     // 右：時間の線（目標と、実際に取り出した時刻）

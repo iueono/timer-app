@@ -91,6 +91,25 @@ const Clock = (() => {
 
   const rankOf = (avg) => CONFIG.RANKS.find((r) => avg >= r.min);
 
+  // ---- お客さんの感想 ----
+  // 星（1〜5）と感想の文。いちばんズレた食材に文句を言い、いちばんうまく焼けた食材をほめる
+  const review = (items, avg) => {
+    const R = CONFIG.REVIEW;
+    const stars = clamp(Math.ceil(avg / 20), 1, 5);
+    const byScore = [...items].sort((a, b) => a.score - b.score);
+    const worst = byScore[0];
+    const bestItem = byScore[byScore.length - 1];
+    const lines = [];
+    if (worst.score < R.BAD_SCORE) {
+      lines.push(R[worst.error < 0 ? "early" : "late"][worst.key]);
+      if (bestItem !== worst && bestItem.score >= R.GOOD_SCORE) lines.push(`でも、${R.praise[bestItem.key]}`);
+    } else {
+      lines.push(R.praise[bestItem.key]);
+    }
+    lines.push(R.closing[stars]);
+    return { stars, text: lines.join("") };
+  };
+
   // ---- 結果のまとめ ----
   const summary = (round) => {
     const items = round.items.map((it) => ({
@@ -125,8 +144,8 @@ const Clock = (() => {
       scale = "";
     }
 
-    return { items, total, avg, rank: rankOf(avg), meanError, habit, scale };
+    return { items, total, avg, rank: rankOf(avg), meanError, habit, scale, review: review(items, avg) };
   };
 
-  return { fmtSec, fmtSigned, fmtTarget, newRound, phase, elapsed, itemStart, itemElapsed, remove, autoBurn, doneness, score, verdict, rankOf, summary };
+  return { fmtSec, fmtSigned, fmtTarget, newRound, phase, elapsed, itemStart, itemElapsed, remove, autoBurn, doneness, score, verdict, rankOf, review, summary };
 })();

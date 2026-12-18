@@ -126,3 +126,34 @@ test("drop を書かないレベルは、合図と同時にフライパンに入
   const r = Clock.newRound(level3, 500);
   assert.ok(r.items.every((it) => it.drop === 0 && Clock.itemStart(r, it) === 500));
 });
+
+// ---- お客さんの感想 ----
+test("感想: いちばんズレた食材に文句を言い、うまく焼けた食材をほめる", () => {
+  const r = Clock.newRound(level3, 0); // バンズ3秒、チーズ5秒、パティ10秒
+  Clock.remove(r, 0, 3000); // バンズ ぴったり
+  Clock.remove(r, 1, 5000 + 100); // チーズ 少し遅い
+  Clock.remove(r, 2, 10000 - 1200); // パティ 1.2秒早い → 生焼け
+  const { review } = Clock.summary(r);
+  assert.match(review.text, /^パティの中がまだ赤い/);
+  assert.match(review.text, /でも、バンズがふんわり/);
+});
+
+test("感想: 全部うまく焼けたら、いちばんよい食材をほめる", () => {
+  const r = Clock.newRound(level3, 0);
+  Clock.remove(r, 0, 3000 + 200);
+  Clock.remove(r, 1, 5000);
+  Clock.remove(r, 2, 10000 - 100);
+  const { review } = Clock.summary(r);
+  assert.match(review.text, /^チーズのとろけ具合/);
+  assert.equal(review.stars, 5);
+});
+
+test("感想: 遅すぎると焦げの文句、星は平均点から 1〜5", () => {
+  const r = Clock.newRound(level3, 0);
+  Clock.autoBurn(r, 99999);
+  const { review } = Clock.summary(r);
+  assert.match(review.text, /焦げ|流れ出して/);
+  assert.equal(review.stars, 1);
+  assert.equal(Clock.review([{ key: "bun", score: 100, error: 0 }], 100).stars, 5);
+  assert.equal(Clock.review([{ key: "bun", score: 50, error: 750 }], 50).stars, 3);
+});
