@@ -24,7 +24,7 @@ const Clock = (() => {
       key: it.key,
       name: CONFIG.INGREDIENTS[it.key].name,
       target: it.target,
-      lid: it.lid || 0, // 焼き始めの合図からフタが閉まるまで（この食材の焼き時間はここから数える）
+      drop: it.drop || 0, // 焼き始めの合図からフライパンに入れるまで（この食材の焼き時間はここから数える）
       removedAt: null, // 取り出した時刻
       error: null, // ズレ（+ は遅い、- は早い）[ミリ秒]
       auto: false, // 取り出し忘れて自動で終わったか
@@ -41,16 +41,16 @@ const Clock = (() => {
   // 焼き始めてからの経過時間（焼く前は負の値）
   const elapsed = (round, now) => now - round.startAt;
 
-  // その食材のフタが閉まる時刻（= その食材の焼き始め）
-  const itemStart = (round, it) => round.startAt + it.lid;
-  // その食材を焼いている時間（フタが閉まる前は負の値）
+  // その食材をフライパンに入れる時刻（= その食材の焼き始め）
+  const itemStart = (round, it) => round.startAt + it.drop;
+  // その食材を焼いている時間（フライパンに入れる前は負の値）
   const itemElapsed = (round, it, now) => now - itemStart(round, it);
 
   const markFinished = (round, t) => {
     if (round.finishedAt === null && round.items.every((it) => it.removedAt !== null)) round.finishedAt = t;
   };
 
-  // index 番目を時刻 t に取り出す。取り出せたらその食材を返す（フタが閉まる前・取り出し済みなら null）
+  // index 番目を時刻 t に取り出す。取り出せたらその食材を返す（フライパンに入れる前・取り出し済みなら null）
   const remove = (round, index, t) => {
     const it = round.items[index];
     if (!it || it.removedAt !== null || t < itemStart(round, it)) return null;
@@ -91,6 +91,29 @@ const Clock = (() => {
 
   const rankOf = (avg) => CONFIG.RANKS.find((r) => avg >= r.min);
 
+  // ---- お客さんの感想 ----
+  // 星（1〜5）と感想の文。いちばんズレた食材に文句を言い、いちばんうまく焼けた食材をほめる
+  const review = (items, avg) => {
+    const R = CONFIG.REVIEW;
+    const stars = clamp(Math.ceil(avg / 20), 1, 5);
+    const byScore = [...items].sort((a, b) => a.score - b.score);
+    const worst = byScore[0];
+    const bestItem = byScore[byScore.length - 1];
+    const lines = [];
+    if (worst.score < R.BAD_SCORE) {
+      lines.push(R[worst.error < 0 ? "early" : "late"][worst.key]);
+      if (bestItem !== worst && bestItem.score >= R.GOOD_SCORE) lines.push(`でも、${R.praise[bestItem.key]}`);
+    } else {
+      lines.push(R.praise[bestItem.key]);
+    }
+    lines.push(R.closing[stars]);
+    return { stars, text: lines.join("") };
+  };
+
+  // ---- 図鑑の段階 ----
+  // 平均点（整数）から、図鑑の星の数（1〜3）
+  const tierOf = (score) => [...CONFIG.ZUKAN_TIERS].reverse().find((t) => score >= t.min).stars;
+
   // ---- 結果のまとめ ----
   const summary = (round) => {
     const items = round.items.map((it) => ({
@@ -125,8 +148,8 @@ const Clock = (() => {
       scale = "";
     }
 
-    return { items, total, avg, rank: rankOf(avg), meanError, habit, scale };
+    return { items, total, avg, rank: rankOf(avg), meanError, habit, scale, review: review(items, avg), tier: tierOf(Math.round(avg)) };
   };
 
-  return { fmtSec, fmtSigned, fmtTarget, newRound, phase, elapsed, itemStart, itemElapsed, remove, autoBurn, doneness, score, verdict, rankOf, summary };
+  return { fmtSec, fmtSigned, fmtTarget, newRound, phase, elapsed, itemStart, itemElapsed, remove, autoBurn, doneness, score, verdict, rankOf, review, tierOf, summary };
 })();

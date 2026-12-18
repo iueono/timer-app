@@ -90,39 +90,94 @@ test("取り出し忘れがあれば、くせの分析ではなく操作の案�
   assert.equal(s.scale, "");
 });
 
-// ---- Lv.5 エクストラ（フタを閉める時刻が食材ごとに違う） ----
+// ---- Lv.5 エクストラ（フライパンに入れる時刻が食材ごとに違う） ----
 const level5 = CONFIG.LEVELS.find((lv) => lv.extra);
 
-test("エクストラ: ズレはフタが閉まった時刻から数える", () => {
+test("エクストラ: ズレはフライパンに入れた時刻から数える", () => {
   const r = Clock.newRound(level5, 1000);
-  const bacon = r.items.findIndex((it) => it.key === "bacon"); // フタ 1秒後、6秒
-  Clock.remove(r, bacon, 1000 + 1000 + 6000 + 200);
-  assert.equal(r.items[bacon].error, 200);
-  assert.equal(Clock.itemStart(r, r.items[bacon]), 2000);
+  const egg = r.items.findIndex((it) => it.key === "egg"); // 1秒後に入れる、6秒
+  Clock.remove(r, egg, 1000 + 1000 + 6000 + 200);
+  assert.equal(r.items[egg].error, 200);
+  assert.equal(Clock.itemStart(r, r.items[egg]), 2000);
 });
 
-test("エクストラ: フタが閉まる前は取り出せない", () => {
+test("エクストラ: フライパンに入れる前は取り出せない", () => {
   const r = Clock.newRound(level5, 0);
-  const bun = r.items.findIndex((it) => it.key === "bun"); // フタ 3秒後
+  const bun = r.items.findIndex((it) => it.key === "bun"); // 3秒後に入れる
   assert.equal(Clock.remove(r, bun, 2999), null);
   assert.ok(Clock.remove(r, bun, 3000));
 });
 
-test("エクストラ: 取り出し忘れは、その食材のフタ + 目標 + AUTO_BURN_MS で焦げる", () => {
+test("エクストラ: 取り出し忘れは、その食材を入れた時刻 + 目標 + AUTO_BURN_MS で焦げる", () => {
   const r = Clock.newRound(level5, 0);
-  // いちばん早く焦げるのはチーズ（フタ 2秒 + 4秒）
+  // いちばん早く焦げるのは焼きパイナップル（2秒後に入れる + 4秒）
   assert.equal(Clock.autoBurn(r, 2000 + 4000 + CONFIG.AUTO_BURN_MS - 1).length, 0);
   const burned = Clock.autoBurn(r, 2000 + 4000 + CONFIG.AUTO_BURN_MS);
-  assert.deepEqual(burned.map((it) => it.key), ["cheese"]);
+  assert.deepEqual(burned.map((it) => it.key), ["pineapple"]);
   assert.equal(burned[0].error, CONFIG.AUTO_BURN_MS);
 });
 
-test("エクストラ: 4品とも、フタを閉める時刻がちがう", () => {
-  assert.equal(level5.items.length, 4);
-  assert.equal(new Set(level5.items.map((it) => it.lid)).size, 4);
+test("エクストラ: 特別な具材は、どれも名前と感想の文がある", () => {
+  for (const it of level5.items) {
+    assert.ok(CONFIG.INGREDIENTS[it.key].name);
+    for (const kind of ["praise", "early", "late"]) assert.ok(CONFIG.REVIEW[kind][it.key], `${kind}.${it.key}`);
+  }
 });
 
-test("lid を書かないレベルは、フタが合図と同時（0）", () => {
+test("エクストラ: 4品とも、フライパンに入れる時刻がちがう", () => {
+  assert.equal(level5.items.length, 4);
+  assert.equal(new Set(level5.items.map((it) => it.drop)).size, 4);
+});
+
+test("drop を書かないレベルは、合図と同時にフライパンに入れる（0）", () => {
   const r = Clock.newRound(level3, 500);
-  assert.ok(r.items.every((it) => it.lid === 0 && Clock.itemStart(r, it) === 500));
+  assert.ok(r.items.every((it) => it.drop === 0 && Clock.itemStart(r, it) === 500));
+});
+
+// ---- お客さんの感想 ----
+test("感想: いちばんズレた食材に文句を言い、うまく焼けた食材をほめる", () => {
+  const r = Clock.newRound(level3, 0); // バンズ3秒、チーズ5秒、パティ10秒
+  Clock.remove(r, 0, 3000); // バンズ ぴったり
+  Clock.remove(r, 1, 5000 + 100); // チーズ 少し遅い
+  Clock.remove(r, 2, 10000 - 1200); // パティ 1.2秒早い → 生焼け
+  const { review } = Clock.summary(r);
+  assert.match(review.text, /^パティの中がまだ赤い/);
+  assert.match(review.text, /でも、バンズがふんわり/);
+});
+
+test("感想: 全部うまく焼けたら、いちばんよい食材をほめる", () => {
+  const r = Clock.newRound(level3, 0);
+  Clock.remove(r, 0, 3000 + 200);
+  Clock.remove(r, 1, 5000);
+  Clock.remove(r, 2, 10000 - 100);
+  const { review } = Clock.summary(r);
+  assert.match(review.text, /^チーズのとろけ具合/);
+  assert.equal(review.stars, 5);
+});
+
+test("感想: 遅すぎると焦げの文句、星は平均点から 1〜5", () => {
+  const r = Clock.newRound(level3, 0);
+  Clock.autoBurn(r, 99999);
+  const { review } = Clock.summary(r);
+  assert.match(review.text, /焦げ|流れ出して/);
+  assert.equal(review.stars, 1);
+  assert.equal(Clock.review([{ key: "bun", score: 100, error: 0 }], 100).stars, 5);
+  assert.equal(Clock.review([{ key: "bun", score: 50, error: 750 }], 50).stars, 3);
+});
+
+// ---- 図鑑の段階 ----
+test("図鑑: 平均点で星1〜5の段階が決まる", () => {
+  assert.equal(Clock.tierOf(0), 1);
+  assert.equal(Clock.tierOf(49), 1);
+  assert.equal(Clock.tierOf(50), 2);
+  assert.equal(Clock.tierOf(84), 2);
+  assert.equal(Clock.tierOf(85), 3);
+  assert.equal(Clock.tierOf(89), 3);
+  assert.equal(Clock.tierOf(90), 4);
+  assert.equal(Clock.tierOf(94), 4);
+  assert.equal(Clock.tierOf(95), 5);
+  assert.equal(Clock.tierOf(100), 5);
+  const r = Clock.newRound(level3, 0);
+  Clock.autoBurn(r, 99999);
+  assert.equal(Clock.summary(r).tier, 1);
 });
