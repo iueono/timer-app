@@ -67,7 +67,7 @@ const Draw = (() => {
     const t = text(label, opts.size || 20, opts.primary ? 0x3a1408 : C.text, { bold: true, anchor: [0.5, 0.5] });
     if (opts.sub) {
       t.y = -h * 0.3;
-      const s = text(opts.sub, 13, opts.primary ? 0x5a2a10 : C.sub, { anchor: [0.5, 0.5], align: "center", wrap: w - 20, lineHeight: 18 });
+      const s = text(opts.sub, opts.subSize || 13, opts.primary ? 0x5a2a10 : C.sub, { anchor: [0.5, 0.5], align: "center", wrap: w - 20, lineHeight: 18 });
       s.y = h * 0.14;
       b.addChild(bg, t, s);
     } else {
@@ -428,15 +428,19 @@ const Draw = (() => {
     ]);
     root.addChild(deco);
 
-    const cols = compact ? 2 : 4;
+    // 5つのレベルを1列に並べる。スマホほど狭いときだけ2列にする
+    const cols = W < 640 ? 2 : CONFIG.LEVELS.length;
     const bw = Math.min(220, (W - 40 - (cols - 1) * 16) / cols);
-    const bh = 144;
+    const bh = 112;
     const top = lead.y + lead.height + dw * 1.25;
     const buttons = CONFIG.LEVELS.map((lv, i) => {
-      const recipe = lv.items.map((it) => `${CONFIG.INGREDIENTS[it.key].name}${it.target / 1000}秒`).join(" ");
       const b = best[lv.id];
-      const sub = `${lv.menu}\n${lv.note}\n${recipe}\n${b !== undefined ? `ベスト ${b}点` : "未挑戦"}`;
-      const btn = button(`Lv.${lv.id} ${lv.name}`, bw, bh, { sub, primary: lv.id === 3, extra: lv.extra });
+      // ボタンが細いときは、ひとこと（note）を省いて文字も小さくする
+      const slim = bw < 170;
+      const sub = [lv.menu, ...(slim ? [] : [lv.note]), b !== undefined ? `ベスト ${b}点` : "未挑戦"].join("\n");
+      const btn = button(`Lv.${lv.id} ${lv.name}`, bw, bh, {
+        sub, primary: lv.id === 3, extra: lv.extra, size: bw < 125 ? 14 : slim ? 16 : 20, subSize: slim ? 12 : 13,
+      });
       const col = i % cols;
       const row = Math.floor(i / cols);
       // 最後の段は、ボタンの数に合わせて中央にそろえる
