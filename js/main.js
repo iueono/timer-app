@@ -15,7 +15,17 @@
   try {
     await Promise.all(['16px "Zen Kaku Gothic New"', '16px "Chivo Mono"', '16px "Mochiy Pop One"'].map((f) => document.fonts.load(f)));
   } catch (e) { /* 標準のフォントで続ける */ }
-  Draw.init(app);
+  // タイトルのロゴ画像（読みこめなければ、文字の看板で続ける）
+  let logo = null;
+  PIXI.Assets.setPreferences({ preferWorkers: false }); // 画像1枚だけなので、別スレッドを使わずに読みこむ
+  // ファイルを直接開いたときなどに読みこみが終わらないことがあるので、2秒で待つのをやめる
+  try {
+    logo = await Promise.race([
+      PIXI.Assets.load(CONFIG.LOGO_URL),
+      new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
+    ]);
+  } catch (e) { logo = null; }
+  Draw.init(app, logo);
 
   // ---- いまの時刻 ----
   // performance.now() はページを開いた瞬間からのミリ秒で、OS の時計が変わってもずれない。
