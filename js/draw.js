@@ -31,6 +31,10 @@ const Draw = (() => {
     patty: { raw: 0xd0606a, ok: 0x6e3b22, burnt: 0x1a120e },
     cheese: { raw: 0xffe27a, ok: 0xffc23a, burnt: 0xc9771e },
     bacon: { raw: 0xf0a0a0, ok: 0xb9512e, burnt: 0x2a1610 },
+    wagyu: { raw: 0xd4505c, ok: 0x7a3c24, burnt: 0x1c120e },
+    egg: { raw: 0xd9dfe2, ok: 0xfffdf4, burnt: 0x9a6a34 }, // 白身（生は透きとおった灰色）
+    yolk: { raw: 0xffa600, ok: 0xffc23a, burnt: 0xc48a2a },
+    pineapple: { raw: 0xfff07a, ok: 0xf2b43c, burnt: 0x5a3a14 },
   };
   const VERDICT_COLOR = { perfect: C.perfect, early: C.early, late: C.late };
 
@@ -67,7 +71,7 @@ const Draw = (() => {
     const t = text(label, opts.size || 20, opts.primary ? 0x3a1408 : C.text, { bold: true, anchor: [0.5, 0.5] });
     if (opts.sub) {
       t.y = -h * 0.3;
-      const s = text(opts.sub, 13, opts.primary ? 0x5a2a10 : C.sub, { anchor: [0.5, 0.5], align: "center", wrap: w - 20, lineHeight: 18 });
+      const s = text(opts.sub, opts.subSize || 13, opts.primary ? 0x5a2a10 : C.sub, { anchor: [0.5, 0.5], align: "center", wrap: w - 20, lineHeight: 18 });
       s.y = h * 0.14;
       b.addChild(bg, t, s);
     } else {
@@ -154,14 +158,66 @@ const Draw = (() => {
     return th * 2.4;
   };
 
+  // ---- スペシャルバーガーの具材 ----
+  // 和牛パティ：ふつうのパティより厚く、白いサシ（脂）が入っている。焼けるほどサシは溶けて見えなくなる
+  const drawWagyu = (g, x, y, w, d) => {
+    const pw = w * 1.04;
+    const h = w * 0.21;
+    g.roundRect(x - pw / 2, y - h, pw, h, h * 0.4).fill(cookColor(PALETTE.wagyu, d));
+    const marble = Math.max(0, 0.6 - Math.max(0, d + 0.4) * 0.5);
+    const specks = [[-0.38, 0.3], [-0.22, 0.65], [-0.05, 0.4], [0.12, 0.7], [0.27, 0.35], [0.4, 0.6], [-0.3, 0.5], [0.05, 0.22]];
+    for (const [sx, sy] of specks) g.ellipse(x + sx * pw, y - sy * h, w * 0.045, w * 0.012).fill({ color: 0xfff1ea, alpha: marble });
+    if (d > -0.5) {
+      for (let i = -2; i <= 2; i++) {
+        const gx = x + i * pw * 0.17;
+        g.moveTo(gx - w * 0.04, y - h * 0.15).lineTo(gx + w * 0.04, y - h * 0.85).stroke({ width: Math.max(1, w * 0.014), color: 0x000000, alpha: 0.35 });
+      }
+    }
+    return h;
+  };
+  // 目玉焼き：平たい白身と、まるい黄身
+  const drawEgg = (g, x, y, w, d) => {
+    const h = w * 0.07;
+    g.ellipse(x, y - h / 2, w * 0.54, h * 0.6).fill(cookColor(PALETTE.egg, d));
+    if (d > 0.3) g.ellipse(x, y - h / 2, w * 0.54, h * 0.6).stroke({ width: Math.max(1, w * 0.02), color: 0x7a4a1c, alpha: Math.min(1, d) });
+    g.ellipse(x - w * 0.06, y - h * 0.9, w * 0.15, w * 0.07).fill(cookColor(PALETTE.yolk, d));
+    g.ellipse(x - w * 0.1, y - h * 1.2, w * 0.04, w * 0.015).fill({ color: 0xffffff, alpha: d < 0.5 ? 0.6 : 0.2 }); // つや
+    return h + w * 0.05;
+  };
+  // 焼きパイナップル：輪切り。焼けると網の焼き目がつく
+  const drawPineapple = (g, x, y, w, d) => {
+    const pw = w * 0.92;
+    const h = w * 0.07;
+    g.roundRect(x - pw / 2, y - h, pw, h, h * 0.4).fill(cookColor(PALETTE.pineapple, d));
+    g.rect(x - pw * 0.12, y - h, pw * 0.24, h).fill({ color: 0xfff6c8, alpha: 0.5 }); // 芯の部分
+    if (d > -0.5) {
+      for (let i = -3; i <= 3; i++) {
+        const gx = x + i * pw * 0.13;
+        g.moveTo(gx - w * 0.025, y - h * 0.1).lineTo(gx + w * 0.025, y - h * 0.9).stroke({ width: Math.max(1, w * 0.012), color: 0x5a2a08, alpha: 0.45 });
+      }
+    }
+    return h;
+  };
+
+  // 具材を、ハンバーガーの下から上への順で描く（バンズは別）
+  const FILLINGS = ["patty", "wagyu", "cheese", "egg", "pineapple", "bacon"];
+  const drawFilling = (g, key, x, y, w, d) => {
+    if (key === "patty") return drawPatty(g, x, y, w, d);
+    if (key === "wagyu") return drawWagyu(g, x, y, w, d);
+    if (key === "cheese") return drawCheese(g, x, y, w, d);
+    if (key === "egg") return drawEgg(g, x, y, w, d);
+    if (key === "pineapple") return drawPineapple(g, x, y, w, d);
+    if (key === "bacon") return drawBacon(g, x, y, w, d);
+    return 0;
+  };
+
   // 1つの食材を描く（フライパンの上で使う）
   const drawIngredient = (g, key, x, y, w, d) => {
     if (key === "bun") {
       const hb = drawBunBottom(g, x, y, w, d);
       drawBunTop(g, x, y - hb - w * 0.04, w, d);
-    } else if (key === "patty") drawPatty(g, x, y, w, d);
-    else if (key === "cheese") drawCheese(g, x, y - w * 0.05, w, d);
-    else if (key === "bacon") drawBacon(g, x, y, w, d);
+    } else if (key === "cheese") drawCheese(g, x, y - w * 0.05, w, d);
+    else drawFilling(g, key, x, y, w, d);
   };
 
   // ハンバーガーを積み上げて描く（結果画面）。items は summary の items
@@ -176,13 +232,9 @@ const Draw = (() => {
     let top = y - w * 0.04;
     const bun = get("bun");
     if (bun) top -= drawBunBottom(g, x, top, w, Clock.doneness(bun.error));
-    for (const key of ["patty", "cheese", "bacon"]) {
+    for (const key of FILLINGS) {
       const it = get(key);
-      if (!it) continue;
-      const d = Clock.doneness(it.error);
-      if (key === "patty") top -= drawPatty(g, x, top, w, d);
-      if (key === "cheese") top -= drawCheese(g, x, top, w, d);
-      if (key === "bacon") top -= drawBacon(g, x, top, w, d);
+      if (it) top -= drawFilling(g, key, x, top, w, Clock.doneness(it.error));
     }
     if (bun) drawBunTop(g, x, top - w * 0.01, w, Clock.doneness(bun.error));
   };
@@ -317,7 +369,8 @@ const Draw = (() => {
   };
 
   // レシート（結果画面）。(cx, top) は上の中心、w は幅。戻り値は下端の y
-  const drawReceipt = (root, cx, top, w, round, sum, best, isNewBest) => {
+  // zukanNew: 図鑑に新しくのったときの星の数（のらなければ null）
+  const drawReceipt = (root, cx, top, w, round, sum, best, isNewBest, zukanNew) => {
     const c = new PIXI.Container();
     const g = new PIXI.Graphics();
     c.addChild(g);
@@ -339,6 +392,7 @@ const Draw = (() => {
     add(text(`平均 ${Math.round(sum.avg)} 点`, narrow ? 17 : 20, C.ink, { bold: true }), 2);
     add(text(isNewBest ? "ベスト更新！" : `ベスト ${best} 点`, 13, isNewBest ? C.ketchup : C.ink, { bold: isNewBest }), 6);
     add(text(sum.rank.comment, 12, C.ink, { align: "center", wrap: w - 28 }), 6);
+    if (zukanNew) add(text(`図鑑に登録！ ${zukanName(round.level, zukanNew)}`, 13, C.ketchup, { bold: true, align: "center", wrap: w - 24 }), 6);
     dashes.push(y);
     y += 10;
     add(text(narrow ? "またのご来店を！" : "ありがとうございました\nまたのご来店をお待ちしております", 11, C.ink, { align: "center", wrap: w - 20, lineHeight: 16 }), 12);
@@ -428,15 +482,19 @@ const Draw = (() => {
     ]);
     root.addChild(deco);
 
-    const cols = compact ? 2 : 4;
+    // 5つのレベルを1列に並べる。スマホほど狭いときだけ2列にする
+    const cols = W < 640 ? 2 : CONFIG.LEVELS.length;
     const bw = Math.min(220, (W - 40 - (cols - 1) * 16) / cols);
-    const bh = 144;
+    const bh = 112;
     const top = lead.y + lead.height + dw * 1.25;
     const buttons = CONFIG.LEVELS.map((lv, i) => {
-      const recipe = lv.items.map((it) => `${CONFIG.INGREDIENTS[it.key].name}${it.target / 1000}秒`).join(" ");
       const b = best[lv.id];
-      const sub = `${lv.menu}\n${lv.note}\n${recipe}\n${b !== undefined ? `ベスト ${b}点` : "未挑戦"}`;
-      const btn = button(`Lv.${lv.id} ${lv.name}`, bw, bh, { sub, primary: lv.id === 3, extra: lv.extra });
+      // ボタンが細いときは、ひとこと（note）を省いて文字も小さくする
+      const slim = bw < 170;
+      const sub = [lv.menu, ...(slim ? [] : [lv.note]), b !== undefined ? `ベスト ${b}点` : "未挑戦"].join("\n");
+      const btn = button(`Lv.${lv.id} ${lv.name}`, bw, bh, {
+        sub, primary: lv.id === 3, extra: lv.extra, size: bw < 125 ? 14 : slim ? 16 : 20, subSize: slim ? 12 : 13,
+      });
       const col = i % cols;
       const row = Math.floor(i / cols);
       // 最後の段は、ボタンの数に合わせて中央にそろえる
@@ -447,12 +505,15 @@ const Draw = (() => {
       return btn;
     });
 
-    // ボタンの段のすぐ下に置く（画面の下端に固定すると、ボタンと重なることがある）
+    // ボタンの段のすぐ下に、図鑑のボタンと操作の案内を置く（画面の下端に固定すると、ボタンと重なることがある）
     const rows = Math.ceil(CONFIG.LEVELS.length / cols);
+    const rowsBottom = top + rows * bh + (rows - 1) * 16;
+    const zukan = button("ハンバーガー図鑑 [Z]", 230, 44, { size: 16 });
+    zukan.position.set(W / 2, rowsBottom + 16 + 22);
     const hint = text(`キーボードの 1〜${CONFIG.LEVELS.length} でもレベルを選べます`, 13, C.sub, { anchor: [0.5, 0] });
-    hint.position.set(W / 2, top + rows * bh + (rows - 1) * 16 + 14);
-    root.addChild(hint);
-    return buttons;
+    hint.position.set(W / 2, zukan.y + 22 + 10);
+    root.addChild(zukan, hint);
+    return { levels: buttons, zukan };
   };
 
   // ---- キッチン画面 ----
@@ -696,9 +757,144 @@ const Draw = (() => {
     }
   };
 
+  // ---- ハンバーガー図鑑 ----
+  // 1つのメニューにつき、星1〜3の3段階。名前は「段階の言葉 + 商品名」（例：極上チーズバーガー）
+  const tierOf = (stars) => CONFIG.ZUKAN_TIERS.find((t) => t.stars === stars);
+  const zukanName = (lv, stars) => `${tierOf(stars).prefix}${lv.menu}`;
+  // まだのときの案内（例：「50〜84点でのる」）
+  const zukanHint = (stars) => {
+    const T = CONFIG.ZUKAN_TIERS;
+    const i = T.findIndex((t) => t.stars === stars);
+    if (i === T.length - 1) return `${T[i].min}点以上でのる`;
+    if (T[i].min === 0) return `${T[i + 1].min - 1}点以下でのる`;
+    return `${T[i].min}〜${T[i + 1].min - 1}点でのる`;
+  };
+
+  // 図鑑の1マス。e は保存した記録（まだなければ undefined）。
+  // compact: 狭い画面用の縦長のマス（広い画面では、左にハンバーガー・右に文字の横長のマス）
+  // 戻り値: { c: マス, h: 高さ, paint(h): 指定の高さで背景を描く }
+  const zukanCell = (lv, stars, e, w, compact) => {
+    const c = new PIXI.Container();
+    const bg = new PIXI.Graphics();
+    c.addChild(bg);
+    const got = !!e;
+    const pad = 10;
+    const bw = compact ? Math.min(40, w * 0.24) : 34;
+    // ハンバーガー：その段階でいちばんよかったときの焼き加減で描く。まだなら黒いシルエット
+    const burger = new PIXI.Graphics();
+    const items = lv.items.map((it) => ({ key: it.key, error: got && e.bestErrors ? e.bestErrors[it.key] || 0 : 0 }));
+    const starT = text("★".repeat(stars) + "☆".repeat(CONFIG.ZUKAN_TIERS.length - stars), 12, got ? C.star : C.sub, { bold: true });
+    const tw = compact ? w - pad * 2 : w - (pad + bw * 2 + 10) - pad;
+    // 縦長のマスでは、名前は「段階の言葉」と「商品名」、記録は「点数」と「回数」の2行に分ける
+    const br = compact ? "\n" : "";
+    const nameStr = got ? `${tierOf(stars).prefix}${br}${lv.menu}` : "？？？";
+    const infoStr = got ? `ベスト ${e.bestScore}点${compact ? "\n" : "・"}${e.count}回` : zukanHint(stars).replace("で", `${br}で`);
+    const center = compact ? { anchor: [0.5, 0], align: "center" } : {};
+    const name = text(nameStr, compact ? 12 : 13, got ? C.ketchup : C.text, { bold: true, ...center });
+    const info = text(infoStr, 11, got ? C.ink : C.sub, center);
+    // 長い文字は折り返さず、マスの幅に入るように小さくする
+    for (const t of [name, info, starT]) if (t.width > tw) t.scale.set(tw / t.width);
+    let h;
+    if (compact) {
+      starT.position.set(pad, pad - 2);
+      const by = pad + 16 + bw * 1.05;
+      drawBurger(burger, w / 2, by, bw, items);
+      name.position.set(w / 2, by + bw * 0.16 + 6);
+      info.position.set(w / 2, name.y + name.height + 2);
+      h = info.y + info.height + pad;
+    } else {
+      drawBurger(burger, pad + bw, pad + 4 + bw * 1.05, bw, items);
+      const tx = pad + bw * 2 + 10;
+      starT.position.set(tx, pad - 2);
+      name.position.set(tx, starT.y + starT.height);
+      info.position.set(tx, name.y + name.height + 2);
+      h = Math.max(pad + 4 + bw * 1.2 + pad, info.y + info.height + pad);
+    }
+    if (!got) {
+      burger.tint = 0x7a4a3c;
+    }
+    c.addChild(burger, starT, name, info);
+    const paint = (hh) => {
+      bg.clear().roundRect(0, 0, w, hh, 10)
+        .fill(got ? C.paper : 0x3a1d19)
+        .stroke({ width: 2, color: got ? C.mustard : 0x6a3a30 });
+    };
+    paint(h);
+    return { c, h, paint };
+  };
+
+  // 戻り値: { back } ボタン
+  const showZukan = (zukan) => {
+    const root = clearScene();
+    const { width: W, height: H } = app.screen;
+    const signBottom = drawShop(root, W, H, { sign: "small" });
+    const shopParts = root.children.length;
+
+    const T = CONFIG.ZUKAN_TIERS;
+    const total = CONFIG.LEVELS.length * T.length;
+    const got = CONFIG.LEVELS.reduce((n, lv) => n + T.filter((t) => zukan[`${lv.id}-${t.stars}`]).length, 0);
+    const head = text("ハンバーガー図鑑", W < 640 ? 26 : 34, C.mustard, { pop: true, anchor: [0.5, 0] });
+    head.position.set(W / 2, signBottom + 10);
+    const prog = text(`図鑑にのったハンバーガー  ${got} / ${total}`, 14, C.sub, { anchor: [0.5, 0] });
+    prog.position.set(W / 2, head.y + head.height + 2);
+    root.addChild(head, prog);
+
+    // メニューごとに1行。広い画面では左にメニュー名、右に星1〜3のマス。狭い画面ではメニュー名の下にマス
+    // 広い画面ではメニュー名を左に置く。星の数だけマスが並ぶので、1マスが狭いときは縦長のマスにする
+    const labelLeft = W >= 760;
+    const gap = 10;
+    const areaW = Math.min(W - 32, 1100);
+    const x0 = W / 2 - areaW / 2;
+    const labelW = labelLeft ? Math.min(190, areaW * 0.2) : 0;
+    const cellsX = x0 + (labelLeft ? labelW + gap : 0);
+    const cellW = (areaW - (labelLeft ? labelW + gap : 0) - gap * (T.length - 1)) / T.length;
+    const compact = cellW < 210;
+    let y = prog.y + prog.height + 14;
+    for (const lv of CONFIG.LEVELS) {
+      // 左に置くときは「No.」と商品名を2行にし、はみ出すなら小さくする
+      const label = text(`No.${lv.id}${labelLeft ? "\n" : "  "}${lv.menu}`, 14, C.text, { bold: true });
+      if (labelLeft && label.width > labelW) label.scale.set(labelW / label.width);
+      const sub = text(`Lv.${lv.id} ${lv.name}`, 11, C.sub);
+      const cells = T.map((t) => zukanCell(lv, t.stars, zukan[`${lv.id}-${t.stars}`], cellW, compact));
+      const ch = Math.max(...cells.map((k) => k.h));
+      cells.forEach((k) => k.paint(ch));
+      let cy = y;
+      if (!labelLeft) {
+        label.position.set(x0, y);
+        sub.position.set(x0 + label.width + 8, y + 3);
+        cy = y + label.height + 4;
+      } else {
+        label.position.set(x0, y + 8);
+        sub.position.set(x0, label.y + label.height + 2);
+      }
+      root.addChild(label, sub);
+      cells.forEach((k, i) => {
+        k.c.position.set(cellsX + i * (cellW + gap), cy);
+        root.addChild(k.c);
+      });
+      y = Math.max(cy + ch, sub.y + sub.height) + gap + (labelLeft ? 0 : 6);
+    }
+
+    const back = button("タイトルへ [Esc]", 200, 46, { size: 16 });
+    back.position.set(W / 2, y + 10 + 23);
+    root.addChild(back);
+
+    // 画面の高さに入りきらないときは、背景はそのままで中身だけ縮める（看板の下端を基準に）
+    const need = back.y + 23 + 12;
+    if (need > H) {
+      const body = new PIXI.Container();
+      body.addChild(...root.children.slice(shopParts));
+      const k = (H - signBottom) / (need - signBottom);
+      body.scale.set(k);
+      body.position.set((W - W * k) / 2, signBottom * (1 - k));
+      root.addChild(body);
+    }
+    return { back };
+  };
+
   // ---- 結果画面 ----
   // 戻り値: { retry, back } ボタン
-  const showResult = (round, sum, best, isNewBest) => {
+  const showResult = (round, sum, best, isNewBest, zukanNew) => {
     const root = clearScene();
     const { width: W, height: H } = app.screen;
     const wide = W >= 900;
@@ -711,7 +907,7 @@ const Draw = (() => {
     let leftBottom;
     if (wide) {
       const rw = Math.min(320, colW - 60);
-      const receiptBottom = drawReceipt(root, colW / 2, signBottom + 16, rw, round, sum, best, isNewBest);
+      const receiptBottom = drawReceipt(root, colW / 2, signBottom + 16, rw, round, sum, best, isNewBest, zukanNew);
       // お客さんの感想は、レシートのすぐ下
       const vw = Math.min(400, colW - 60);
       const reviewBottom = drawReview(root, colW / 2 - vw / 2, receiptBottom + 6, vw, sum.review);
@@ -726,7 +922,7 @@ const Draw = (() => {
       // 狭い画面：左にレシート、右にハンバーガーを並べる
       const rw = Math.min(260, W * 0.58);
       const top = signBottom + 12;
-      const receiptBottom = drawReceipt(root, 16 + rw / 2, top, rw, round, sum, best, isNewBest);
+      const receiptBottom = drawReceipt(root, 16 + rw / 2, top, rw, round, sum, best, isNewBest, zukanNew);
       const ax = 16 + rw + 8;
       const aw = W - ax - 16;
       const bw = Math.min(90, aw / 2);
@@ -748,7 +944,9 @@ const Draw = (() => {
 
     // 横軸は焼き始めの合図からの時間。各食材の線は、フライパンに入れた時刻（drop）から始まる
     const maxT = Math.max(...sum.items.map((it) => it.drop + Math.max(it.target, it.target + it.error))) + 1000;
-    const labelW = 110;
+    // 左の名前の欄は、いちばん長い名前（「焼きパイナップル 4秒」など）が入る幅にする
+    const names = sum.items.map((it) => text(`${it.name}  ${Clock.fmtTarget(it.target)}`, 15, C.text, { bold: true, anchor: [0, 0.5] }));
+    const labelW = Math.max(110, ...names.map((t) => t.width + 14));
     const sx = (ms) => x0 + labelW + ((cw - labelW) * ms) / maxT;
     const chart = new PIXI.Graphics();
     root.addChild(chart);
@@ -770,7 +968,7 @@ const Draw = (() => {
 
     sum.items.forEach((it, i) => {
       const ry = y + i * rowH + 22;
-      const name = text(`${it.name}  ${Clock.fmtTarget(it.target)}`, 15, C.text, { bold: true, anchor: [0, 0.5] });
+      const name = names[i];
       name.position.set(x0, ry - 7);
       const pts = text(`${it.score}点`, 12, C.sub, { anchor: [0, 0.5] });
       pts.position.set(x0, ry + 11);
@@ -843,5 +1041,5 @@ const Draw = (() => {
     return { retry, back };
   };
 
-  return { init, showTitle, showKitchen, updateKitchen, showResult };
+  return { init, showTitle, showKitchen, updateKitchen, showResult, showZukan };
 })();

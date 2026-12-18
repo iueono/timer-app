@@ -37,6 +37,43 @@
   };
   let best = loadBest();
 
+  // ---- ハンバーガー図鑑の記録 ----
+  // { "レベルid-星の数": { count: 作った回数, bestScore, bestRank: 称号, bestErrors: { 食材: ズレ[ミリ秒] } } }
+  const loadZukan = () => {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(CONFIG.ZUKAN_KEY)) || {}; } catch (e) { return {}; }
+    // 前の形の記録（レベルごとに1つ・段階の分け方が違う）は、ベストの点数から今の段階に入れ直す。
+    // 同じ段階に重なったら、回数は足し、ベストはよいほうを残す
+    const z = {};
+    for (const [key, entry] of Object.entries(saved)) {
+      const k = `${key.split("-")[0]}-${Clock.tierOf(entry.bestScore)}`;
+      const old = z[k];
+      if (!old) z[k] = entry;
+      else z[k] = { ...(entry.bestScore > old.bestScore ? entry : old), count: old.count + entry.count };
+    }
+    return z;
+  };
+  const saveZukan = (z) => {
+    try { localStorage.setItem(CONFIG.ZUKAN_KEY, JSON.stringify(z)); } catch (e) { /* 保存できなくても遊べる */ }
+  };
+  let zukan = loadZukan();
+  // 1回作るごとに、その段階（星1〜3）の図鑑を更新する。ベストを更新したら、そのときの焼き加減も残す。
+  // 戻り値: 図鑑に新しくのったら true
+  const recordZukan = (level, sum, score) => {
+    const key = `${level.id}-${sum.tier}`;
+    const isNew = !zukan[key];
+    const prev = zukan[key] || { count: 0, bestScore: -1 };
+    const entry = { ...prev, count: prev.count + 1 };
+    if (score > prev.bestScore) {
+      entry.bestScore = score;
+      entry.bestRank = sum.rank.title;
+      entry.bestErrors = Object.fromEntries(sum.items.map((it) => [it.key, Math.round(it.error)]));
+    }
+    zukan = { ...zukan, [key]: entry };
+    saveZukan(zukan);
+    return isNew;
+  };
+
   // ---- 音 ----
   let audioCtx = null;
   const ensureAudio = () => {
@@ -67,7 +104,14 @@
 
   const showTitle = () => {
     S.scene = "title";
-    Draw.showTitle(best).forEach((btn, i) => btn.on("pointertap", () => startLevel(CONFIG.LEVELS[i])));
+    const { levels, zukan: zukanBtn } = Draw.showTitle(best);
+    levels.forEach((btn, i) => btn.on("pointertap", () => startLevel(CONFIG.LEVELS[i])));
+    zukanBtn.on("pointertap", showZukan);
+  };
+
+  const showZukan = () => {
+    S.scene = "zukan";
+    Draw.showZukan(zukan).back.on("pointertap", showTitle);
   };
 
   const bindKitchen = () => {
@@ -104,9 +148,11 @@
         best = { ...best, [S.level.id]: score };
         saveBest(best);
       }
+      // 図鑑に新しくのったら、その星の数をレシートに出す
+      S.zukanNew = recordZukan(S.level, S.sum, score) ? S.sum.tier : null;
       [523, 659, 784].forEach((f, i) => beep(f, 0.25, now() + i * 120, 0.2));
     }
-    const { retry, back } = Draw.showResult(S.round, S.sum, best[S.level.id], S.isNewBest);
+    const { retry, back } = Draw.showResult(S.round, S.sum, best[S.level.id], S.isNewBest, S.zukanNew);
     retry.on("pointertap", () => { S.sum = null; startLevel(S.level); });
     back.on("pointertap", () => { S.sum = null; showTitle(); });
   };
@@ -118,6 +164,9 @@
     if (S.scene === "title") {
       const n = Number(k);
       if (n >= 1 && n <= CONFIG.LEVELS.length) startLevel(CONFIG.LEVELS[n - 1]);
+      if (k === "z") showZukan();
+    } else if (S.scene === "zukan") {
+      if (k === "escape") showTitle();
     } else if (S.scene === "kitchen") {
       const i = CONFIG.KEYS.indexOf(k);
       if (i >= 0 && i < S.round.items.length) takeOut(i, inputTime(e));
@@ -134,6 +183,7 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       if (S.scene === "title") showTitle();
+      else if (S.scene === "zukan") showZukan();
       else if (S.scene === "kitchen") bindKitchen();
       else showResult();
     }, 150);
