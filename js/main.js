@@ -125,9 +125,10 @@
     return Math.max(audioCtx.currentTime, audioCtx.currentTime + (at - now()) / 1000 - latency);
   };
   // 音程のある音。type: 波の形, to: 終わりの高さ（すべらせる）, lp: こもらせる, vib: ビブラートの速さ, hold: 音量を保つ長さ
+  // o.t を指定すると、Web Audio の時刻でそのまま予約する（BGM 用）
   const tone = (freq, dur, at = now(), o = {}) => {
     if (!audioCtx) return;
-    const t = audioTime(at);
+    const t = o.t ?? audioTime(at);
     const osc = audioCtx.createOscillator();
     const g = audioCtx.createGain();
     osc.type = o.type || "sine";
@@ -163,7 +164,7 @@
   // ザーッという音を、フィルターで形を変えて鳴らす。filter: bandpass/lowpass/highpass, freq → to へすべらせる
   const noise = (dur, at = now(), o = {}) => {
     if (!audioCtx) return;
-    const t = audioTime(at);
+    const t = o.t ?? audioTime(at);
     const src = audioCtx.createBufferSource();
     src.buffer = noiseBuf;
     src.loop = true;
@@ -286,6 +287,76 @@
     },
   };
 
+  // ---- BGM（メニュー画面だけ） ----
+  // 楽譜（config の BGM）を、少し先の分まで Web Audio に予約していく。予約は毎フレームの処理で足す
+  const B = CONFIG.BGM;
+  const bgm = { on: false, gain: null, step: 0, next: 0 };
+  let bgmEnabled = (() => {
+    try { return localStorage.getItem(B.STORAGE_KEY) !== "off"; } catch (e) { return true; }
+  })();
+  const STEPS = B.CHORDS.length * 16;
+  const melodyAt = new Map(B.MELODY.map(([bar, pos, note, len]) => [bar * 16 + pos, { note, len }]));
+  const chordAt = (step) => {
+    const bar = Math.floor(step / 16);
+    const ch = B.CHORD_CHANGES.find(([b, pos]) => b === bar && step % 16 >= pos);
+    return ch ? ch[2] : B.CHORDS[bar];
+  };
+  // 16分音符1つぶんの音を予約する。t は Web Audio の時刻、d は16分音符の長さ（秒）
+  const bgmStep = (step, t, d) => {
+    const out = bgm.gain;
+    const pos = step % 16;
+    const chord = chordAt(step);
+    // メロディー（こもらせた矩形波で、ゲーム機のような音）
+    const m = melodyAt.get(step);
+    if (m) tone(N(m.note), m.len * d * 0.95, 0, { t, type: "square", vol: 0.07, lp: 3200, dest: out });
+    // ベース（1拍目と3拍目に根音、その裏でオクターブ上にはねる）
+    const root = chord[0] - 12;
+    const bass = { 0: root, 6: root + 12, 8: root + 7, 12: root + 12, 14: root }[pos];
+    if (bass !== undefined) tone(N(bass), d * 1.6, 0, { t, type: "triangle", vol: 0.2, dest: out });
+    // 裏拍のコード（ズンチャッのチャッ）
+    if (pos % 4 === 2) chord.forEach((n) => tone(N(n + 12), d * 0.8, 0, { t, type: "square", vol: 0.022, lp: 2000, dest: out }));
+    // ドラム（バスドラ・スネア・ハイハット）
+    if (pos === 0 || pos === 8 || pos === 10) tone(130, 0.12, 0, { t, to: 45, vol: 0.28, dest: out });
+    if (pos === 4 || pos === 12) noise(0.12, 0, { t, freq: 1800, q: 0.7, vol: 0.12, dest: out });
+    if (pos % 2 === 0) noise(0.035, 0, { t, filter: "highpass", freq: 7000, vol: pos % 4 === 2 ? 0.05 : 0.025, dest: out });
+  };
+  const bgmStart = () => {
+    if (!audioCtx || bgm.on || !bgmEnabled) return;
+    bgm.on = true;
+    bgm.gain = audioCtx.createGain();
+    bgm.gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+    bgm.gain.gain.exponentialRampToValueAtTime(B.VOLUME, audioCtx.currentTime + 0.6);
+    bgm.gain.connect(master);
+    bgm.step = 0;
+    bgm.next = audioCtx.currentTime + 0.1;
+  };
+  const bgmStop = () => {
+    if (!bgm.on) return;
+    bgm.on = false;
+    const g = bgm.gain;
+    g.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
+    setTimeout(() => g.disconnect(), 800); // 消え終わってから外す（時間を数えるためではない）
+  };
+  // 毎フレーム呼ぶ。0.3秒先までの音を予約しておく
+  const bgmUpdate = () => {
+    if (!bgm.on) return;
+    const d = 60 / B.TEMPO / 4;
+    // タブを切りかえていたなどで予約が遅れたら、いまから続ける（たまった音をまとめて鳴らさない）
+    if (bgm.next < audioCtx.currentTime) bgm.next = audioCtx.currentTime + 0.05;
+    while (bgm.next < audioCtx.currentTime + 0.3) {
+      bgmStep(bgm.step, bgm.next, d);
+      bgm.next += d;
+      bgm.step = (bgm.step + 1) % STEPS;
+    }
+  };
+  const isMenu = () => S.scene === "title" || S.scene === "zukan";
+  const toggleBgm = () => {
+    bgmEnabled = !bgmEnabled;
+    try { localStorage.setItem(B.STORAGE_KEY, bgmEnabled ? "on" : "off"); } catch (e) { /* 保存できなくても遊べる */ }
+    if (bgmEnabled && isMenu()) bgmStart();
+    else bgmStop();
+  };
+
   // 取り出したときの音（判定とズレの大きさで変える）と、お皿に着地する音
   const takeOutSound = (it, t) => {
     Sfx.whoosh(t);
@@ -305,6 +376,7 @@
   const showTitle = () => {
     S.scene = "title";
     newBus();
+    bgmStart();
     const { levels, zukan: zukanBtn } = Draw.showTitle(best, zukan);
     levels.forEach((btn, i) => {
       btn.on("pointertap", () => startLevel(CONFIG.LEVELS[i]));
@@ -317,6 +389,7 @@
     S.scene = "zukan";
     ensureAudio();
     newBus();
+    bgmStart();
     Sfx.click();
     Draw.showZukan(zukan).back.on("pointertap", showTitle);
   };
@@ -328,6 +401,7 @@
   const startLevel = (level) => {
     ensureAudio();
     newBus();
+    bgmStop(); // 焼いている間は BGM を流さない（拍で数えられてしまうため）
     startSizzle();
     Sfx.click();
     const startAt = now() + CONFIG.COUNTDOWN_MS;
@@ -380,11 +454,18 @@
   };
 
   // ブラウザは、最初にクリックかキーを押すまで音を出せないので、そのときに音の準備をする
-  window.addEventListener("pointerdown", ensureAudio);
+  // 音の準備ができたら、メニュー画面なら BGM を流し始める
+  const onFirstInput = () => {
+    ensureAudio();
+    if (isMenu()) bgmStart();
+  };
+  window.addEventListener("pointerdown", onFirstInput);
 
   // ---- キーボード ----
   window.addEventListener("keydown", (e) => {
-    ensureAudio();
+    onFirstInput();
+    // M: BGM のオン・オフ（どの画面でも）
+    if (e.key.toLowerCase() === "m" && !e.repeat) { toggleBgm(); return; }
     if (e.repeat) return;
     const k = e.key.toLowerCase();
     if (S.scene === "title") {
@@ -419,6 +500,7 @@
   app.ticker.add(() => {
     const t = now();
     Draw.tick(t); // 紙吹雪などの演出は、どの画面でも動かす
+    bgmUpdate();
     if (S.scene !== "kitchen") { setSizzle(0); return; }
     for (const it of Clock.autoBurn(S.round, t)) takeOutSound(it, t);
     // ジュージューは焼いているフライパンの数だけ大きく。パチパチはランダムにはねる（リズムがないので数えるヒントにならない）
