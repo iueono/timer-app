@@ -838,7 +838,7 @@ const Draw = (() => {
     const rowsBottom = top + rows * bh + (rows - 1) * gap;
     const zukan = button("ハンバーガー図鑑 [Z]", 230, 44, { size: 16 });
     zukan.position.set(W / 2, rowsBottom + 14 + 22);
-    const hint = text(`キーボードの 1〜${CONFIG.LEVELS.length} でもメニューを選べます`, 13, C.sub, { anchor: [0.5, 0] });
+    const hint = text(`キーボードの 1〜${CONFIG.LEVELS.length} でもメニューを選べます　／　M で BGM オン・オフ`, 13, C.sub, { anchor: [0.5, 0], align: "center", wrap: W - 32 });
     hint.position.set(W / 2, zukan.y + 22 + 8);
     root.addChild(zukan, hint);
 
