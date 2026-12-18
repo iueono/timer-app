@@ -159,6 +159,9 @@ const CONFIG = {
 
   // メニュー画面（タイトル・図鑑）の BGM。焼いている間は、拍で時間を数えられないように流さない
   BGM: {
+    // 曲のファイル（picomusic「ハンバーガーショップ」）。読みこめないとき（ファイルを直接開いたときなど）は、下の楽譜の曲を流す
+    URL: "assets/bgm.m4a",
+    FILE_VOLUME: 0.45,
     VOLUME: 0.32,
     TEMPO: 132, // 1分間の拍の数（1拍 = 16分音符4つ）
     STORAGE_KEY: "simul-kitchen-bgm", // オン・オフの保存先

@@ -290,7 +290,29 @@
   // ---- BGM（メニュー画面だけ） ----
   // 楽譜（config の BGM）を、少し先の分まで Web Audio に予約していく。予約は毎フレームの処理で足す
   const B = CONFIG.BGM;
-  const bgm = { on: false, gain: null, step: 0, next: 0 };
+  const bgm = { on: false, gain: null, step: 0, next: 0, src: null };
+  // 曲のファイルは、ページを開いたらすぐ読みはじめる（音に直すのは、音の準備ができてから）
+  let bgmData = null; // ファイルの中身
+  let bgmBuffer = null; // 音に直したもの
+  let bgmDecoding = null;
+  fetch(B.URL).then((r) => (r.ok ? r.arrayBuffer() : null)).then((d) => { bgmData = d; }).catch(() => { bgmData = null; });
+  const decodeBgm = () => {
+    if (!bgmDecoding) {
+      bgmDecoding = audioCtx.decodeAudioData(bgmData)
+        .then((buf) => { bgmBuffer = buf; })
+        .catch(() => { bgmData = null; });
+    }
+    return bgmDecoding;
+  };
+  // 曲のファイルを最初から、くり返し流す
+  const playBgmFile = () => {
+    const src = audioCtx.createBufferSource();
+    src.buffer = bgmBuffer;
+    src.loop = true;
+    src.connect(bgm.gain);
+    src.start();
+    bgm.src = src;
+  };
   let bgmEnabled = (() => {
     try { return localStorage.getItem(B.STORAGE_KEY) !== "off"; } catch (e) { return true; }
   })();
@@ -325,21 +347,37 @@
     bgm.on = true;
     bgm.gain = audioCtx.createGain();
     bgm.gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
-    bgm.gain.gain.exponentialRampToValueAtTime(B.VOLUME, audioCtx.currentTime + 0.6);
     bgm.gain.connect(master);
     bgm.step = 0;
     bgm.next = audioCtx.currentTime + 0.1;
+    bgm.src = null;
+    const g = bgm.gain;
+    const fadeIn = (vol) => g.gain.exponentialRampToValueAtTime(vol, audioCtx.currentTime + 0.6);
+    if (bgmBuffer) {
+      fadeIn(B.FILE_VOLUME);
+      playBgmFile();
+    } else if (bgmData) {
+      // まだ音に直していなければ、直し終わってから流す（そのあいだにゲームを始めていたら流さない）
+      decodeBgm().then(() => {
+        if (!bgm.on || bgm.gain !== g) return;
+        if (bgmBuffer) { fadeIn(B.FILE_VOLUME); playBgmFile(); } else { fadeIn(B.VOLUME); }
+      });
+    } else {
+      fadeIn(B.VOLUME); // ファイルがなければ、楽譜の曲
+    }
   };
   const bgmStop = () => {
     if (!bgm.on) return;
     bgm.on = false;
     const g = bgm.gain;
+    const src = bgm.src;
     g.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
-    setTimeout(() => g.disconnect(), 800); // 消え終わってから外す（時間を数えるためではない）
+    setTimeout(() => { if (src) src.stop(); g.disconnect(); }, 800); // 消え終わってから止める（時間を数えるためではない）
   };
   // 毎フレーム呼ぶ。0.3秒先までの音を予約しておく
   const bgmUpdate = () => {
-    if (!bgm.on) return;
+    // 曲のファイルを流している（または音に直している）あいだは、楽譜の曲は予約しない
+    if (!bgm.on || bgm.src || (bgmData && !bgmBuffer)) return;
     const d = 60 / B.TEMPO / 4;
     // タブを切りかえていたなどで予約が遅れたら、いまから続ける（たまった音をまとめて鳴らさない）
     if (bgm.next < audioCtx.currentTime) bgm.next = audioCtx.currentTime + 0.05;
