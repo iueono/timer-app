@@ -209,6 +209,8 @@
   const brass = (f, dur, at, vol = 0.07) => tone(f, dur, at, { type: "sawtooth", vol, lp: 2600, attack: 0.03, hold: dur * 0.55, vib: dur > 0.5 ? 5.5 : 0 });
   const cymbal = (at, dur = 1.2, vol = 0.1) => noise(dur, at, { filter: "highpass", freq: 6000, vol, attack: 0.002 });
   const Sfx = {
+    // メニューのカードにマウスをのせたとき「ポッ」（まだ音の準備ができていなければ鳴らない）
+    hover: (at = now()) => tone(900, 0.06, at, { to: 1300, type: "triangle", vol: 0.08 }),
     // ボタン・キーで選んだとき「ピコッ」
     click: (at = now()) => { tone(1500, 0.05, at, { type: "triangle", vol: 0.12 }); tone(2250, 0.05, at + 30, { vol: 0.07 }); },
     // 3・2・1
@@ -303,8 +305,11 @@
   const showTitle = () => {
     S.scene = "title";
     newBus();
-    const { levels, zukan: zukanBtn } = Draw.showTitle(best);
-    levels.forEach((btn, i) => btn.on("pointertap", () => startLevel(CONFIG.LEVELS[i])));
+    const { levels, zukan: zukanBtn } = Draw.showTitle(best, zukan);
+    levels.forEach((btn, i) => {
+      btn.on("pointertap", () => startLevel(CONFIG.LEVELS[i]));
+      btn.on("pointerover", () => Sfx.hover()); // マウスをのせたら「ポッ」
+    });
     zukanBtn.on("pointertap", showZukan);
   };
 
@@ -374,8 +379,12 @@
     back.on("pointertap", () => { S.sum = null; showTitle(); });
   };
 
+  // ブラウザは、最初にクリックかキーを押すまで音を出せないので、そのときに音の準備をする
+  window.addEventListener("pointerdown", ensureAudio);
+
   // ---- キーボード ----
   window.addEventListener("keydown", (e) => {
+    ensureAudio();
     if (e.repeat) return;
     const k = e.key.toLowerCase();
     if (S.scene === "title") {

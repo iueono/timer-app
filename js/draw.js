@@ -642,8 +642,129 @@ const Draw = (() => {
   };
 
   // ---- タイトル画面 ----
-  // 戻り値: レベルごとのボタン
-  const showTitle = (best) => {
+  // むずかしさの炎のアイコン（(x, y) は下の中心、s は高さ）
+  const drawFlame = (g, x, y, s, on) => {
+    const w = s * 0.36;
+    g.moveTo(x - w, y - s * 0.3).quadraticCurveTo(x - w, y, x, y).quadraticCurveTo(x + w, y, x + w, y - s * 0.3)
+      .quadraticCurveTo(x + w * 0.9, y - s * 0.65, x, y - s).quadraticCurveTo(x - w * 0.1, y - s * 0.6, x - w * 0.45, y - s * 0.62)
+      .quadraticCurveTo(x - w * 1.05, y - s * 0.5, x - w, y - s * 0.3)
+      .fill(on ? 0xff6a1f : 0xd8cfc0);
+    if (on) g.circle(x, y - s * 0.22, w * 0.5).fill(0xffd45a);
+  };
+
+  // レベルを選ぶメニューのカード。上の帯にレベル、まん中に作るハンバーガー、下にむずかしさ・ベスト・図鑑の集まり具合
+  // got: そのメニューで図鑑にのった段階の星の数の一覧
+  // minH: カードの高さ（並べたカードの高さをそろえるとき）
+  // 戻り値: { c: カード（押せる）, h: 高さ, burger, glow }
+  const levelCard = (lv, w, bestScore, got, minH = 0) => {
+    const c = new PIXI.Container();
+    const slim = w < 170;
+    const headH = slim ? 30 : 34;
+    const pad = 10;
+    const bgG = new PIXI.Graphics();
+    const glow = new PIXI.Graphics(); // 選んでいるとき・エクストラの光る枠
+    const head = new PIXI.Graphics();
+    c.addChild(glow, bgG, head);
+
+    // 上の帯：「Lv.1 練習」
+    const title = text(`Lv.${lv.id} ${lv.name}`, slim ? 14 : 17, lv.extra ? C.mustard : 0xffffff, { pop: true, anchor: [0.5, 0.5] });
+    if (title.width > w - 16) title.scale.set((w - 16) / title.width);
+    title.position.set(lv.extra ? -10 : 0, headH / 2);
+    c.addChild(title);
+
+    // 作るハンバーガー（そのレベルの食材を、ちょうどよい焼き加減で）
+    const bs = Math.min(w * 0.36, 64);
+    const burger = new PIXI.Graphics();
+    const by = headH + pad + bs * (0.95 + 0.12 * Math.max(0, lv.items.length - 2));
+    drawBurger(burger, 0, 0, bs, lv.items.map((it) => ({ key: it.key, error: 0 })));
+    c.addChild(burger);
+
+    let y = by + bs * 0.2 + 8;
+    const menu = text(lv.menu, slim ? 12 : 14, C.ink, { bold: true, anchor: [0.5, 0] });
+    if (menu.width > w - 14) menu.scale.set((w - 14) / menu.width);
+    menu.position.set(0, y);
+    c.addChild(menu);
+    y += menu.height + 2;
+    if (!slim) {
+      const note = text(lv.note, 11, 0x7a6a5c, { anchor: [0.5, 0] });
+      note.isNote = true;
+      if (note.width > w - 14) note.scale.set((w - 14) / note.width);
+      note.position.set(0, y);
+      c.addChild(note);
+      y += note.height + 4;
+    }
+
+    // むずかしさ（炎の数）
+    const icons = new PIXI.Graphics();
+    const fs = slim ? 12 : 14;
+    const n = CONFIG.LEVELS.length;
+    for (let i = 0; i < n; i++) drawFlame(icons, (i - (n - 1) / 2) * fs * 0.95, y + fs, fs, i < lv.id);
+    c.addChild(icons);
+    y += fs + 8;
+
+    // ベストの点数（まだなら「未挑戦」）と、図鑑の星（のった段階だけ色がつく）
+    const played = bestScore !== undefined;
+    const pill = text(played ? `BEST ${bestScore}点` : "未挑戦", slim ? 11 : 12, played ? 0x3a1408 : 0x8a7a6c, { bold: true, anchor: [0.5, 0.5] });
+    const pw = pill.width + 16;
+    const ph = pill.height + 6;
+    const pillG = new PIXI.Graphics();
+    pillG.roundRect(-pw / 2, y, pw, ph, ph / 2).fill(played ? C.mustard : 0xe8dfd0);
+    pill.position.set(0, y + ph / 2);
+    c.addChild(pillG, pill);
+    y += ph + 5;
+    const tiers = CONFIG.ZUKAN_TIERS;
+    const stars = text(tiers.map((t) => (got.includes(t.stars) ? "★" : "☆")).join(""), slim ? 11 : 12, got.length ? C.star : 0xc8bcac, { anchor: [0.5, 0] });
+    const zl = text(`図鑑 ${got.length}/${tiers.length}`, 10, 0x8a7a6c, { anchor: [0.5, 0] });
+    stars.position.set(0, y);
+    zl.position.set(0, y + stars.height - 1);
+    c.addChild(stars, zl);
+    // 高さをそろえて余った分は、下の段（むずかしさ・ベスト・図鑑）を下へ、ハンバーガーと名前をまん中寄りへずらす
+    const natural = zl.y + zl.height + pad;
+    const h = Math.max(minH, natural);
+    const extraH = h - natural;
+    for (const o of [icons, pillG, pill, stars, zl]) o.y += extraH;
+    for (const o of [menu, ...c.children.filter((o) => o.isNote)]) o.y += extraH / 2;
+    const by2 = by + extraH / 2;
+
+    // 紙のカード（上の帯はケチャップ色。エクストラは黒に金）
+    const top = 0;
+    bgG.roundRect(-w / 2 + 4, top + 5, w, h, 14).fill({ color: 0x000000, alpha: 0.3 });
+    bgG.roundRect(-w / 2, top, w, h, 14).fill(C.paper).stroke({ width: 3, color: lv.extra ? C.mustard : 0xffffff, alpha: lv.extra ? 1 : 0.6 });
+    head.roundRect(-w / 2, top, w, headH, 14).fill(lv.extra ? C.ink : C.ketchup);
+    head.rect(-w / 2, top + headH - 12, w, 12).fill(lv.extra ? C.ink : C.ketchup);
+    glow.roundRect(-w / 2 - 5, top - 5, w + 10, h + 10, 18).stroke({ width: 6, color: lv.extra ? 0xff6a1f : C.mustard });
+    glow.alpha = 0;
+
+    // エクストラの帯（右上に斜めにかける）
+    if (lv.extra) {
+      const rib = new PIXI.Container();
+      const rg = new PIXI.Graphics();
+      rg.rect(-50, -9, 100, 18).fill(C.ketchup);
+      const rt = text("EXTRA", 10, 0xffffff, { bold: true, anchor: [0.5, 0.5], letterSpacing: 1 });
+      rib.addChild(rg, rt);
+      rib.position.set(w / 2 - 17, top + 17);
+      rib.rotation = Math.PI / 4;
+      // カードの外にはみ出した部分を切りとる
+      const mask = new PIXI.Graphics();
+      mask.roundRect(-w / 2, top, w, h, 14).fill(0xffffff);
+      c.addChild(mask, rib);
+      rib.mask = mask;
+    }
+
+    // カードの中心を基準に大きくできるように、中心を上下のまん中にする
+    c.pivot.set(0, h / 2);
+    c.eventMode = "static";
+    c.cursor = "pointer";
+    c.hitArea = new PIXI.Rectangle(-w / 2, top, w, h);
+    c.hover = false;
+    c.on("pointerover", () => { c.hover = true; }).on("pointerout", () => { c.hover = false; });
+    burger.position.set(0, by2);
+    return { c, h, burger, glow, by: by2 };
+  };
+
+  // 戻り値: { levels: レベルごとのカード, zukan: 図鑑のボタン }
+  // zukan: 図鑑の記録（カードに、そのメニューで集めた段階を出す）
+  const showTitle = (best, zukanData = {}) => {
     const root = clearScene();
     const { width: W, height: H } = app.screen;
     const compact = W < 720;
@@ -651,18 +772,25 @@ const Draw = (() => {
     // お店の外観（日よけと看板）。ロゴ画像があれば、看板のかわりに日よけの前に大きく出す
     let signBottom;
     let logo = null;
+    let rays = null;
+    let shopParts;
     if (logoTex) {
       drawShop(root, W, H);
+      shopParts = root.children.length;
       logo = new PIXI.Sprite(logoTex);
-      const lw = Math.min(W * 0.94, 640, H * 0.36 * (logoTex.width / logoTex.height));
+      const lw = Math.min(W * 0.94, 600, H * 0.32 * (logoTex.width / logoTex.height));
       logo.anchor.set(0.5);
       logo.scale.set(lw / logoTex.width);
       const lh = lw * (logoTex.height / logoTex.width);
       logo.position.set(W / 2, awningH(H) * 0.25 + lh / 2);
-      root.addChild(logo);
+      // ロゴの後ろでゆっくり回る光
+      rays = sunburst(lw * 0.55, C.mustard);
+      rays.position.set(logo.x, logo.y);
+      root.addChild(rays, logo);
       signBottom = logo.y + lh / 2 - lh * 0.04; // 画像の下の余白のぶん少し詰める
     } else {
       signBottom = drawShop(root, W, H, { sign: "big" });
+      shopParts = root.children.length;
     }
     // 遊び方を、起こる順に3つの手順で書く（左そろえのまとまりを画面の中央に置く）
     const lead = text(
@@ -671,65 +799,90 @@ const Draw = (() => {
         `2．タイマーは${CONFIG.SHOW_ELAPSED_MS / 1000}秒で消える。あとは頭の中で数えつづける`,
         `3．目標の時間がたったと思ったら、キー（${CONFIG.KEYS.join("・").toUpperCase()}）かクリックで取り出す`,
       ].join("\n"),
-      compact ? 14 : 17, C.sub, { anchor: [0.5, 0], align: "left", wrap: W * 0.9, lineHeight: compact ? 22 : 28 },
+      compact ? 13 : 16, C.sub, { anchor: [0.5, 0], align: "left", wrap: W * 0.9, lineHeight: compact ? 20 : 25 },
     );
-    lead.position.set(W / 2, signBottom + 18);
+    lead.position.set(W / 2, signBottom + 10);
     root.addChild(lead);
 
-    // トレーにのったハンバーガーの飾り（ロゴに食材が描かれているときは省く）
-    const deco = new PIXI.Graphics();
-    const dw = logo ? 0 : compact ? 80 : 100;
-    if (!logo) {
-      drawBurger(deco, W / 2, lead.y + lead.height + dw * 1.0, dw, [
-        { key: "bun", error: 0 }, { key: "patty", error: 0 }, { key: "cheese", error: 0 },
-      ]);
-      root.addChild(deco);
-    }
+    // 「メニューをえらんでね」の見出し（左右に線）
+    const pickT = text("― メニューをえらんでね ―", compact ? 16 : 19, C.mustard, { pop: true, anchor: [0.5, 0] });
+    pickT.position.set(W / 2, lead.y + lead.height + 12);
+    root.addChild(pickT);
 
-    // 5つのレベルを1列に並べる。スマホほど狭いときだけ2列にする
+    // 5枚のカードを1列に並べる。スマホほど狭いときだけ2列にする
     const cols = W < 640 ? 2 : CONFIG.LEVELS.length;
-    const bw = Math.min(220, (W - 40 - (cols - 1) * 16) / cols);
-    const bh = 112;
-    const top = lead.y + lead.height + (logo ? 22 : dw * 1.25);
-    const buttons = CONFIG.LEVELS.map((lv, i) => {
-      const b = best[lv.id];
-      // ボタンが細いときは、ひとこと（note）を省いて文字も小さくする
-      const slim = bw < 170;
-      const sub = [lv.menu, ...(slim ? [] : [lv.note]), b !== undefined ? `ベスト ${b}点` : "未挑戦"].join("\n");
-      const btn = button(`Lv.${lv.id} ${lv.name}`, bw, bh, {
-        sub, primary: lv.id === 3, extra: lv.extra, size: bw < 125 ? 14 : slim ? 16 : 20, subSize: slim ? 12 : 13,
-      });
+    const gap = 14;
+    const bw = Math.min(200, (W - 32 - (cols - 1) * gap) / cols);
+    const top = pickT.y + pickT.height + 14;
+    const gotOf = (lv) => CONFIG.ZUKAN_TIERS.filter((t) => zukanData[`${lv.id}-${t.stars}`]).map((t) => t.stars);
+    // 1回作っていちばん高いカードを調べてから、その高さにそろえて作り直す
+    const bh = Math.max(...CONFIG.LEVELS.map((lv) => {
+      const k = levelCard(lv, bw, best[lv.id], gotOf(lv));
+      k.c.destroy({ children: true });
+      return k.h;
+    }));
+    const cards = CONFIG.LEVELS.map((lv) => levelCard(lv, bw, best[lv.id], gotOf(lv), bh));
+    cards.forEach((k, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
-      // 最後の段は、ボタンの数に合わせて中央にそろえる
+      // 最後の段は、カードの数に合わせて中央にそろえる
       const inRow = Math.min(cols, CONFIG.LEVELS.length - row * cols);
-      const totalW = inRow * bw + (inRow - 1) * 16;
-      btn.position.set(W / 2 - totalW / 2 + bw / 2 + col * (bw + 16), top + bh / 2 + row * (bh + 16));
-      root.addChild(btn);
-      return btn;
+      const totalW = inRow * bw + (inRow - 1) * gap;
+      // カードの高さがちがっても、上をそろえる
+      k.c.position.set(W / 2 - totalW / 2 + bw / 2 + col * (bw + gap), top + row * (bh + gap) + k.h / 2);
+      root.addChild(k.c);
     });
 
-    // ボタンの段のすぐ下に、図鑑のボタンと操作の案内を置く（画面の下端に固定すると、ボタンと重なることがある）
+    // カードの段のすぐ下に、図鑑のボタンと操作の案内を置く
     const rows = Math.ceil(CONFIG.LEVELS.length / cols);
-    const rowsBottom = top + rows * bh + (rows - 1) * 16;
+    const rowsBottom = top + rows * bh + (rows - 1) * gap;
     const zukan = button("ハンバーガー図鑑 [Z]", 230, 44, { size: 16 });
-    zukan.position.set(W / 2, rowsBottom + 16 + 22);
-    const hint = text(`キーボードの 1〜${CONFIG.LEVELS.length} でもレベルを選べます`, 13, C.sub, { anchor: [0.5, 0] });
-    hint.position.set(W / 2, zukan.y + 22 + 10);
+    zukan.position.set(W / 2, rowsBottom + 14 + 22);
+    const hint = text(`キーボードの 1〜${CONFIG.LEVELS.length} でもメニューを選べます`, 13, C.sub, { anchor: [0.5, 0] });
+    hint.position.set(W / 2, zukan.y + 22 + 8);
     root.addChild(zukan, hint);
 
-    // 開いたときに、ボタンが順に下から跳ねて出てくる。ハンバーガーはふわふわ浮かび、看板のまわりがきらきらする
+    // 画面の高さに入りきらないときは、背景はそのままで中身だけ縮める
+    const need = hint.y + hint.height + 10;
+    if (need > H) {
+      const body = new PIXI.Container();
+      body.addChild(...root.children.slice(shopParts));
+      const k = H / need;
+      body.scale.set(k);
+      body.position.set((W - W * k) / 2, 0);
+      root.addChild(body);
+    }
+
+    // 動き: カードが順に下から跳ねて出る。マウスをのせたカードは持ち上がって、ハンバーガーがはずむ。
+    // エクストラのカードは枠が炎の色で光り、火の粉が上がる。ロゴの後ろの光が回り、まわりがきらきらする
     const openAt = fxNow;
     const logoScale = logo ? logo.scale.x : 1;
-    const homes = [...buttons, zukan].map((b) => b.y);
-    const decoY = deco.y;
+    const items = [...cards.map((k) => k.c), zukan];
+    const homes = items.map((b) => b.y);
+    const lift = cards.map(() => 0);
     anims.push((now) => {
-      [...buttons, zukan].forEach((b, i) => {
-        const k = clamp01((now - openAt - 80 * i) / 380);
-        b.y = homes[i] + 50 * (1 - backOut(k));
+      items.forEach((b, i) => {
+        const k = clamp01((now - openAt - 70 * i) / 380);
+        const card = cards[i];
+        if (card) {
+          lift[i] += ((b.hover ? 1 : 0) - lift[i]) * 0.25;
+          b.scale.set(1 + 0.06 * lift[i]);
+          card.burger.y = card.by - (b.hover ? Math.abs(Math.sin(now * 0.012)) * 7 : 0);
+          card.burger.rotation = b.hover ? Math.sin(now * 0.02) * 0.04 : 0;
+          const extra = CONFIG.LEVELS[i].extra;
+          card.glow.alpha = Math.max(lift[i], extra ? 0.45 + 0.35 * Math.sin(now * 0.005) : 0);
+          if (extra && k >= 1 && Math.random() < 0.15) {
+            const p = b.toGlobal(new PIXI.Point(rand(-bw / 2, bw / 2), card.h * rand(0.2, 1)));
+            spawn("spark", p.x, p.y, { vx: rand(-15, 15), vy: rand(-90, -40), size: rand(1.5, 3), life: rand(500, 900), color: pick([0xff7a1f, 0xffd45a]) });
+          }
+        }
+        b.y = homes[i] + 50 * (1 - backOut(k)) - 8 * (card ? lift[i] : 0);
         b.alpha = clamp01(k * 2);
       });
-      deco.y = decoY + Math.sin(now * 0.003) * 5;
+      if (rays) {
+        rays.rotation = now * 0.00025;
+        rays.alpha = 0.45 * clamp01((now - openAt) / 600);
+      }
       // ロゴ: 開いたときにぽんと大きくなって出て、そのあとはゆっくり呼吸するように大きさが変わる
       if (logo) {
         const lk = clamp01((now - openAt) / 500);
@@ -737,13 +890,16 @@ const Draw = (() => {
         logo.rotation = Math.sin(now * 0.0016) * 0.01;
       }
       if (Math.random() < 0.25) {
-        const sx = logo ? logo.width * 0.42 : Math.min(W * 0.32, 260);
-        spawn("star", W / 2 + rand(-1, 1) * sx, rand(logo ? logo.y - logo.height * 0.4 : awningH(H), signBottom), {
+        const src = logo || null;
+        const sx = src ? src.width * 0.42 : Math.min(W * 0.32, 260);
+        const p = src ? src.toGlobal(new PIXI.Point(0, 0)) : { x: W / 2, y: (awningH(H) + signBottom) / 2 };
+        const sy = src ? src.height * 0.4 : (signBottom - awningH(H)) / 2;
+        spawn("star", p.x + rand(-1, 1) * sx * (src ? src.parent.worldTransform.a : 1), p.y + rand(-1, 1) * sy, {
           vy: rand(-30, -10), vr: rand(-3, 3), size: rand(4, 9), life: rand(600, 1100), color: pick([C.mustard, 0xffffff, 0xffe08a]),
         });
       }
     });
-    return { levels: buttons, zukan };
+    return { levels: cards.map((k) => k.c), zukan };
   };
 
   // ---- キッチン画面 ----
