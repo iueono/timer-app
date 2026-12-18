@@ -166,13 +166,17 @@ test("感想: 遅すぎると焦げの文句、星は平均点から 1〜5", () 
 });
 
 // ---- 図鑑の段階 ----
-test("図鑑: 平均点で星1〜3の段階が決まる", () => {
+test("図鑑: 平均点で星1〜5の段階が決まる", () => {
   assert.equal(Clock.tierOf(0), 1);
   assert.equal(Clock.tierOf(49), 1);
   assert.equal(Clock.tierOf(50), 2);
   assert.equal(Clock.tierOf(84), 2);
   assert.equal(Clock.tierOf(85), 3);
-  assert.equal(Clock.tierOf(100), 3);
+  assert.equal(Clock.tierOf(89), 3);
+  assert.equal(Clock.tierOf(90), 4);
+  assert.equal(Clock.tierOf(94), 4);
+  assert.equal(Clock.tierOf(95), 5);
+  assert.equal(Clock.tierOf(100), 5);
   const r = Clock.newRound(level3, 0);
   Clock.autoBurn(r, 99999);
   assert.equal(Clock.summary(r).tier, 1);

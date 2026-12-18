@@ -779,18 +779,21 @@ const Draw = (() => {
     c.addChild(bg);
     const got = !!e;
     const pad = 10;
-    const bw = compact ? Math.min(30, w * 0.24) : 34;
+    const bw = compact ? Math.min(40, w * 0.24) : 34;
     // ハンバーガー：その段階でいちばんよかったときの焼き加減で描く。まだなら黒いシルエット
     const burger = new PIXI.Graphics();
     const items = lv.items.map((it) => ({ key: it.key, error: got && e.bestErrors ? e.bestErrors[it.key] || 0 : 0 }));
     const starT = text("★".repeat(stars) + "☆".repeat(CONFIG.ZUKAN_TIERS.length - stars), 12, got ? C.star : C.sub, { bold: true });
     const tw = compact ? w - pad * 2 : w - (pad + bw * 2 + 10) - pad;
-    const name = text(got ? zukanName(lv, stars) : "？？？", compact ? 12 : 13, got ? C.ketchup : C.text,
-      { bold: true, ...(compact ? { anchor: [0.5, 0] } : {}) });
-    // 長い名前は折り返さず、1行に入るように小さくする
-    if (name.width > tw) name.scale.set(tw / name.width);
-    const info = text(got ? `ベスト ${e.bestScore}点・${e.count}回` : zukanHint(stars), 11, got ? C.ink : C.sub,
-      { wrap: tw, ...(compact ? { anchor: [0.5, 0], align: "center" } : {}) });
+    // 縦長のマスでは、名前は「段階の言葉」と「商品名」、記録は「点数」と「回数」の2行に分ける
+    const br = compact ? "\n" : "";
+    const nameStr = got ? `${tierOf(stars).prefix}${br}${lv.menu}` : "？？？";
+    const infoStr = got ? `ベスト ${e.bestScore}点${compact ? "\n" : "・"}${e.count}回` : zukanHint(stars).replace("で", `${br}で`);
+    const center = compact ? { anchor: [0.5, 0], align: "center" } : {};
+    const name = text(nameStr, compact ? 12 : 13, got ? C.ketchup : C.text, { bold: true, ...center });
+    const info = text(infoStr, 11, got ? C.ink : C.sub, center);
+    // 長い文字は折り返さず、マスの幅に入るように小さくする
+    for (const t of [name, info, starT]) if (t.width > tw) t.scale.set(tw / t.width);
     let h;
     if (compact) {
       starT.position.set(pad, pad - 2);
@@ -837,22 +840,26 @@ const Draw = (() => {
     root.addChild(head, prog);
 
     // メニューごとに1行。広い画面では左にメニュー名、右に星1〜3のマス。狭い画面ではメニュー名の下にマス
-    const compact = W < 760;
+    // 広い画面ではメニュー名を左に置く。星の数だけマスが並ぶので、1マスが狭いときは縦長のマスにする
+    const labelLeft = W >= 760;
     const gap = 10;
-    const areaW = Math.min(W - 32, 1000);
+    const areaW = Math.min(W - 32, 1100);
     const x0 = W / 2 - areaW / 2;
-    const labelW = compact ? 0 : Math.min(200, areaW * 0.22);
-    const cellsX = x0 + (compact ? 0 : labelW + gap);
-    const cellW = (areaW - (compact ? 0 : labelW + gap) - gap * (T.length - 1)) / T.length;
+    const labelW = labelLeft ? Math.min(190, areaW * 0.2) : 0;
+    const cellsX = x0 + (labelLeft ? labelW + gap : 0);
+    const cellW = (areaW - (labelLeft ? labelW + gap : 0) - gap * (T.length - 1)) / T.length;
+    const compact = cellW < 210;
     let y = prog.y + prog.height + 14;
     for (const lv of CONFIG.LEVELS) {
-      const label = text(`No.${lv.id}  ${lv.menu}`, 14, C.text, { bold: true, wrap: compact ? areaW : labelW });
+      // 左に置くときは「No.」と商品名を2行にし、はみ出すなら小さくする
+      const label = text(`No.${lv.id}${labelLeft ? "\n" : "  "}${lv.menu}`, 14, C.text, { bold: true });
+      if (labelLeft && label.width > labelW) label.scale.set(labelW / label.width);
       const sub = text(`Lv.${lv.id} ${lv.name}`, 11, C.sub);
       const cells = T.map((t) => zukanCell(lv, t.stars, zukan[`${lv.id}-${t.stars}`], cellW, compact));
       const ch = Math.max(...cells.map((k) => k.h));
       cells.forEach((k) => k.paint(ch));
       let cy = y;
-      if (compact) {
+      if (!labelLeft) {
         label.position.set(x0, y);
         sub.position.set(x0 + label.width + 8, y + 3);
         cy = y + label.height + 4;
@@ -865,7 +872,7 @@ const Draw = (() => {
         k.c.position.set(cellsX + i * (cellW + gap), cy);
         root.addChild(k.c);
       });
-      y = Math.max(cy + ch, sub.y + sub.height) + gap + (compact ? 6 : 0);
+      y = Math.max(cy + ch, sub.y + sub.height) + gap + (labelLeft ? 0 : 6);
     }
 
     const back = button("タイトルへ [Esc]", 200, 46, { size: 16 });

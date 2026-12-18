@@ -161,5 +161,7 @@ const CONFIG = {
     { stars: 1, min: 0, prefix: "ざんねんな" },
     { stars: 2, min: 50, prefix: "ふつうの" },
     { stars: 3, min: 85, prefix: "極上" },
+    { stars: 4, min: 90, prefix: "至高の" },
+    { stars: 5, min: 95, prefix: "伝説の" },
   ],
 };

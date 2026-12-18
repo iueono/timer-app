@@ -42,10 +42,14 @@
   const loadZukan = () => {
     let saved;
     try { saved = JSON.parse(localStorage.getItem(CONFIG.ZUKAN_KEY)) || {}; } catch (e) { return {}; }
-    // 前の形（レベルごとに1つ）の記録は、そのベストの点数の段階に移す
+    // 前の形の記録（レベルごとに1つ・段階の分け方が違う）は、ベストの点数から今の段階に入れ直す。
+    // 同じ段階に重なったら、回数は足し、ベストはよいほうを残す
     const z = {};
     for (const [key, entry] of Object.entries(saved)) {
-      z[key.includes("-") ? key : `${key}-${Clock.tierOf(entry.bestScore)}`] = entry;
+      const k = `${key.split("-")[0]}-${Clock.tierOf(entry.bestScore)}`;
+      const old = z[k];
+      if (!old) z[k] = entry;
+      else z[k] = { ...(entry.bestScore > old.bestScore ? entry : old), count: old.count + entry.count };
     }
     return z;
   };
