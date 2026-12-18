@@ -75,35 +75,224 @@
   };
 
   // ---- 音 ----
+  // 音のファイルは使わず、Web Audio でその場で作る。
+  // master … 全体の音量。bus … 画面ごとの効果音（画面を切りかえたら、予約していた音ごと消す）
   let audioCtx = null;
+  let master = null;
+  let bus = null;
+  let noiseBuf = null;
+  let sizzle = null;
+  const newBus = () => {
+    if (!audioCtx) return;
+    if (bus) {
+      const old = bus;
+      old.gain.setTargetAtTime(0, audioCtx.currentTime, 0.03);
+      setTimeout(() => old.disconnect(), 400); // 消え終わってから外す（時間を数えるためではない）
+    }
+    bus = audioCtx.createGain();
+    bus.connect(master);
+  };
   const ensureAudio = () => {
     try {
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const comp = audioCtx.createDynamicsCompressor(); // 音が重なっても割れないようにする
+        master = audioCtx.createGain();
+        master.gain.value = CONFIG.SOUND.MASTER;
+        master.connect(comp).connect(audioCtx.destination);
+        // 2秒ぶんのザーッという音（ジュージュー・シャーン・ドン の材料）
+        noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 2, audioCtx.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        newBus();
+      }
       if (audioCtx.state === "suspended") audioCtx.resume();
     } catch (e) { audioCtx = null; }
   };
-  // at: 鳴らしたい時刻（performance.now() の基準）。音が耳に届くまでの遅れ（outputLatency）のぶん早めに予約する
-  const beep = (freq, dur, at = now(), vol = 0.3) => {
-    if (!audioCtx) return;
+  // performance.now() 基準の時刻 at を、Web Audio の時刻に直す。音が耳に届くまでの遅れ（outputLatency）のぶん早めに予約する
+  const audioTime = (at) => {
     const latency = audioCtx.outputLatency || audioCtx.baseLatency || 0;
-    const t = Math.max(audioCtx.currentTime, audioCtx.currentTime + (at - now()) / 1000 - latency);
-    const o = audioCtx.createOscillator();
+    return Math.max(audioCtx.currentTime, audioCtx.currentTime + (at - now()) / 1000 - latency);
+  };
+  // 音程のある音。type: 波の形, to: 終わりの高さ（すべらせる）, lp: こもらせる, vib: ビブラートの速さ, hold: 音量を保つ長さ
+  const tone = (freq, dur, at = now(), o = {}) => {
+    if (!audioCtx) return;
+    const t = audioTime(at);
+    const osc = audioCtx.createOscillator();
     const g = audioCtx.createGain();
-    o.type = "sine";
-    o.frequency.value = freq;
+    osc.type = o.type || "sine";
+    osc.frequency.setValueAtTime(freq, t);
+    if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t + dur);
+    if (o.vib) {
+      const lfo = audioCtx.createOscillator();
+      const depth = audioCtx.createGain();
+      lfo.frequency.value = o.vib;
+      depth.gain.value = freq * 0.012;
+      lfo.connect(depth).connect(osc.frequency);
+      lfo.start(t);
+      lfo.stop(t + dur + 0.05);
+    }
+    const vol = o.vol ?? 0.2;
+    const atk = o.attack ?? 0.008;
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(vol, t + atk);
+    if (o.hold) g.gain.setValueAtTime(vol, t + atk + o.hold);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(audioCtx.destination);
-    o.start(t);
-    o.stop(t + dur + 0.05);
+    osc.connect(g);
+    let out = g;
+    if (o.lp) {
+      const f = audioCtx.createBiquadFilter();
+      f.type = "lowpass";
+      f.frequency.value = o.lp;
+      out = g.connect(f);
+    }
+    out.connect(o.dest || bus);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
+  };
+  // ザーッという音を、フィルターで形を変えて鳴らす。filter: bandpass/lowpass/highpass, freq → to へすべらせる
+  const noise = (dur, at = now(), o = {}) => {
+    if (!audioCtx) return;
+    const t = audioTime(at);
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const f = audioCtx.createBiquadFilter();
+    f.type = o.filter || "bandpass";
+    f.frequency.setValueAtTime(o.freq || 1000, t);
+    if (o.to) f.frequency.exponentialRampToValueAtTime(o.to, t + dur);
+    f.Q.value = o.q ?? 1;
+    const g = audioCtx.createGain();
+    const vol = o.vol ?? 0.2;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + (o.attack ?? 0.005));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(o.dest || bus);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + dur + 0.05);
+  };
+  // 焼いている間のジュージュー（ずっと鳴らしておき、焼いているフライパンの数で大きさを変える）
+  const startSizzle = () => {
+    if (!audioCtx || sizzle) return;
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const hp = audioCtx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 2500;
+    const peak = audioCtx.createBiquadFilter();
+    peak.type = "peaking";
+    peak.frequency.value = 6500;
+    peak.gain.value = 8;
+    sizzle = audioCtx.createGain();
+    sizzle.gain.value = 0;
+    src.connect(hp).connect(peak).connect(sizzle).connect(master);
+    src.start();
+  };
+  const setSizzle = (pans) => {
+    if (!sizzle) return;
+    sizzle.gain.setTargetAtTime(Math.min(2.5, pans) * CONFIG.SOUND.SIZZLE, audioCtx.currentTime, 0.08);
+  };
+
+  // 効果音。at は鳴らす時刻（performance.now() の基準）
+  const N = (n) => 440 * 2 ** ((n - 69) / 12); // 音の番号（60 = ド）→ 周波数
+  const brass = (f, dur, at, vol = 0.07) => tone(f, dur, at, { type: "sawtooth", vol, lp: 2600, attack: 0.03, hold: dur * 0.55, vib: dur > 0.5 ? 5.5 : 0 });
+  const cymbal = (at, dur = 1.2, vol = 0.1) => noise(dur, at, { filter: "highpass", freq: 6000, vol, attack: 0.002 });
+  const Sfx = {
+    // ボタン・キーで選んだとき「ピコッ」
+    click: (at = now()) => { tone(1500, 0.05, at, { type: "triangle", vol: 0.12 }); tone(2250, 0.05, at + 30, { vol: 0.07 }); },
+    // 3・2・1
+    count: (at) => { tone(CONFIG.BEEP_COUNT_HZ, 0.13, at, { type: "square", vol: 0.1, lp: 3000 }); tone(CONFIG.BEEP_COUNT_HZ * 2, 0.08, at, { vol: 0.08 }); },
+    // 焼き始めの合図「ジャン！」と、火がつく「ボッ」
+    go: (at) => {
+      [N(72), N(76), N(79), N(84)].forEach((f) => tone(f, 0.45, at, { type: "square", vol: 0.05, lp: 2800 }));
+      tone(CONFIG.BEEP_START_HZ, 0.35, at, { vol: 0.14 });
+      Sfx.ignite(at);
+    },
+    ignite: (at) => { noise(0.5, at, { filter: "lowpass", freq: 250, to: 3200, vol: 0.32, attack: 0.02 }); tone(120, 0.25, at, { to: 45, vol: 0.32 }); },
+    // あとから食材がフライパンに入る「ジュワッ」（合図の音も重ねる）
+    drop: (at) => {
+      tone(CONFIG.BEEP_DROP_HZ, 0.12, at, { vol: 0.16 });
+      tone(170, 0.12, at, { to: 60, vol: 0.28 });
+      noise(0.55, at, { filter: "highpass", freq: 3500, vol: 0.2, attack: 0.01 });
+      Sfx.ignite(at);
+    },
+    // 取り出してお皿へ飛ぶ「ヒュッ」
+    whoosh: (at) => noise(0.3, at, { freq: 500, to: 3200, q: 2.5, vol: 0.16, attack: 0.06 }),
+    // 判定の音（ズレが小さいほどきらきら）
+    perfect: (at) => {
+      [N(84), N(88), N(91), N(96)].forEach((f, i) => tone(f, 0.3, at + i * 55, { type: "triangle", vol: 0.15 }));
+      [N(103), N(108), N(110)].forEach((f, i) => tone(f, 0.5, at + 230 + i * 60, { vol: 0.05 }));
+      cymbal(at + 60, 0.6, 0.05);
+    },
+    great: (at) => [N(79), N(84), N(88)].forEach((f, i) => tone(f, 0.22, at + i * 55, { type: "triangle", vol: 0.14 })),
+    good: (at) => tone(CONFIG.POP_HZ, 0.16, at, { to: CONFIG.POP_HZ * 1.5, vol: 0.2 }),
+    raw: (at) => { tone(N(62), 0.15, at, { type: "square", vol: 0.07, lp: 1500 }); tone(N(58), 0.25, at + 140, { type: "square", vol: 0.07, lp: 1500 }); },
+    burnt: (at) => { noise(0.7, at, { freq: 1600, to: 500, q: 0.7, vol: 0.2, attack: 0.04 }); tone(N(55), 0.4, at, { type: "sawtooth", to: N(43), vol: 0.07, lp: 900 }); },
+    // 取り出し忘れて焦げた「プシュー」
+    burn: (at) => { noise(1.0, at, { freq: 1300, to: 400, q: 0.6, vol: 0.28, attack: 0.05 }); tone(300, 0.8, at, { type: "sawtooth", to: 90, vol: 0.08, lp: 800 }); },
+    // トレーに着地「コトッ」
+    land: (at) => { tone(480, 0.09, at, { to: 230, type: "triangle", vol: 0.22 }); noise(0.05, at, { freq: 2600, vol: 0.08 }); },
+    // できあがり「ピン・ポーン」＋「ジャーン」
+    done: (at) => {
+      CONFIG.BELL_HZ.forEach((f, i) => tone(f, 0.6, at + i * 280, { vol: 0.2 }));
+      [N(72), N(76), N(79)].forEach((f) => brass(f, 0.7, at + 600, 0.05));
+      cymbal(at + 600, 1.0, 0.07);
+    },
+    // 結果発表：ドラムロール → 「ドン！」
+    drumroll: (at, dur) => {
+      for (let t = 0; t < dur; t += 45) noise(0.07, at + t, { freq: 1800, q: 0.8, vol: 0.04 + 0.12 * (t / dur) });
+    },
+    stamp: (at) => {
+      tone(95, 0.5, at, { to: 38, vol: 0.5 });
+      noise(0.3, at, { filter: "lowpass", freq: 900, vol: 0.3 });
+      cymbal(at, 1.1, 0.1);
+    },
+    star: (at, i) => tone(N([84, 86, 88, 91, 93][i]), 0.22, at, { type: "triangle", vol: 0.15 }),
+    newBest: (at) => [N(88), N(91), N(96), N(100)].forEach((f, i) => tone(f, 0.18, at + i * 70, { type: "square", vol: 0.05, lp: 4000 })),
+    sparkle: (at) => [0, 2, 4, 7, 9, 12, 14, 16].forEach((k, i) => tone(N(96 + k), 0.2, at + i * 35, { vol: 0.05 })),
+    // 星の数に合わせたファンファーレ（星1つはしょんぼりトロンボーン）
+    fanfare: (at, stars) => {
+      if (stars === 5) {
+        [N(67), N(67), N(67), N(72)].forEach((f, i) => brass(f, i < 3 ? 0.12 : 0.3, at + i * 110));
+        [N(72), N(76), N(79), N(84)].forEach((f) => brass(f, 1.6, at + 480, 0.06));
+        tone(N(48), 1.6, at + 480, { type: "triangle", vol: 0.2 });
+        cymbal(at + 480, 1.8, 0.12);
+      } else if (stars === 4) {
+        [N(67), N(72), N(76)].forEach((f, i) => brass(f, 0.12, at + i * 110));
+        [N(72), N(76), N(79)].forEach((f) => brass(f, 1.0, at + 340, 0.06));
+        cymbal(at + 340, 1.2, 0.08);
+      } else if (stars === 3) {
+        [N(72), N(76), N(79)].forEach((f) => { brass(f, 0.15, at, 0.05); brass(f, 0.6, at + 180, 0.05); });
+      } else if (stars === 2) {
+        tone(N(76), 0.25, at, { type: "triangle", vol: 0.15 });
+        tone(N(72), 0.45, at + 200, { type: "triangle", vol: 0.15 });
+      } else {
+        [N(67), N(66), N(65)].forEach((f, i) => brass(f, 0.38, at + i * 380, 0.08));
+        brass(N(64), 1.3, at + 3 * 380, 0.08);
+      }
+    },
+  };
+
+  // 取り出したときの音（判定とズレの大きさで変える）と、お皿に着地する音
+  const takeOutSound = (it, t) => {
+    Sfx.whoosh(t);
+    const err = Math.abs(it.error);
+    if (it.auto) Sfx.burn(t);
+    else if (Clock.verdict(it.error).type === "perfect") Sfx.perfect(t);
+    else if (err < CONFIG.FX.GREAT_MS) Sfx.great(t);
+    else if (err < CONFIG.FX.GOOD_MS) Sfx.good(t);
+    else if (it.error < 0) Sfx.raw(t);
+    else Sfx.burnt(t);
+    Sfx.land(t + CONFIG.PLATE_FLY_MS);
   };
 
   // ---- 画面の状態 ----
-  const S = { scene: "title", level: null, round: null, sum: null, isNewBest: false, called: null };
+  const S = { scene: "title", level: null, round: null, sum: null, isNewBest: false, called: null, resultAt: -1e9 };
 
   const showTitle = () => {
     S.scene = "title";
+    newBus();
     const { levels, zukan: zukanBtn } = Draw.showTitle(best);
     levels.forEach((btn, i) => btn.on("pointertap", () => startLevel(CONFIG.LEVELS[i])));
     zukanBtn.on("pointertap", showZukan);
@@ -111,6 +300,9 @@
 
   const showZukan = () => {
     S.scene = "zukan";
+    ensureAudio();
+    newBus();
+    Sfx.click();
     Draw.showZukan(zukan).back.on("pointertap", showTitle);
   };
 
@@ -120,21 +312,25 @@
 
   const startLevel = (level) => {
     ensureAudio();
+    newBus();
+    startSizzle();
+    Sfx.click();
     const startAt = now() + CONFIG.COUNTDOWN_MS;
     S.scene = "kitchen";
     S.level = level;
     S.round = Clock.newRound(level, startAt);
     // カウントダウンの音（3・2・1 と、焼き始めの合図）
-    for (let k = 3; k >= 1; k--) beep(CONFIG.BEEP_COUNT_HZ, 0.12, startAt - k * 1000);
-    beep(CONFIG.BEEP_START_HZ, 0.4, startAt, 0.35);
+    for (let k = 3; k >= 1; k--) Sfx.count(startAt - k * 1000);
+    Sfx.go(startAt);
     // エクストラ：あとから食材をフライパンに入れる音
-    for (const it of level.items) if (it.drop) beep(CONFIG.BEEP_DROP_HZ, 0.15, startAt + it.drop, 0.3);
+    for (const it of level.items) if (it.drop) Sfx.drop(startAt + it.drop);
     bindKitchen();
   };
 
   const takeOut = (index, t) => {
     if (S.scene !== "kitchen") return;
-    if (Clock.remove(S.round, index, t)) beep(CONFIG.POP_HZ, 0.15);
+    const it = Clock.remove(S.round, index, t);
+    if (it) takeOutSound(it, t);
   };
 
   const showResult = () => {
@@ -150,9 +346,20 @@
       }
       // 図鑑に新しくのったら、その星の数をレシートに出す
       S.zukanNew = recordZukan(S.level, S.sum, score) ? S.sum.tier : null;
-      [523, 659, 784].forEach((f, i) => beep(f, 0.25, now() + i * 120, 0.2));
+      // 結果発表の音を、画面の演出と同じ流れで予約する
+      newBus();
+      S.resultAt = now();
+      const stars = S.sum.review.stars;
+      const tl = Draw.resultTimeline(stars);
+      const at = S.resultAt;
+      Sfx.drumroll(at + 150, tl.stamp - 150);
+      Sfx.stamp(at + tl.stamp);
+      if (S.isNewBest) Sfx.newBest(at + tl.best);
+      for (let i = 0; i < stars; i++) Sfx.star(at + tl.stars + i * tl.step, i);
+      Sfx.fanfare(at + tl.fanfare, stars);
+      if (S.zukanNew) Sfx.sparkle(at + tl.zukan);
     }
-    const { retry, back } = Draw.showResult(S.round, S.sum, best[S.level.id], S.isNewBest, S.zukanNew);
+    const { retry, back } = Draw.showResult(S.round, S.sum, best[S.level.id], S.isNewBest, S.zukanNew, S.resultAt);
     retry.on("pointertap", () => { S.sum = null; startLevel(S.level); });
     back.on("pointertap", () => { S.sum = null; showTitle(); });
   };
@@ -191,13 +398,20 @@
 
   // ---- くり返し処理（1秒に約60回） ----
   app.ticker.add(() => {
-    if (S.scene !== "kitchen") return;
     const t = now();
-    if (Clock.autoBurn(S.round, t).length) beep(220, 0.3);
+    Draw.tick(t); // 紙吹雪などの演出は、どの画面でも動かす
+    if (S.scene !== "kitchen") { setSizzle(0); return; }
+    for (const it of Clock.autoBurn(S.round, t)) takeOutSound(it, t);
+    // ジュージューは焼いているフライパンの数だけ大きく。パチパチはランダムにはねる（リズムがないので数えるヒントにならない）
+    const cooking = S.round.items.filter((it) => it.removedAt === null && Clock.itemElapsed(S.round, it, t) >= 0).length;
+    setSizzle(cooking);
+    for (let i = 0; i < cooking; i++) {
+      if (Math.random() < CONFIG.SOUND.CRACKLE) noise(0.025, t, { filter: "highpass", freq: 2500 + Math.random() * 4000, vol: 0.02 + Math.random() * 0.06 });
+    }
     // 全部そろったら、お店の呼び出し音（ピン・ポーン）を1回だけ鳴らす
     if (Clock.phase(S.round, t) === "done" && S.called !== S.round) {
       S.called = S.round;
-      CONFIG.BELL_HZ.forEach((f, i) => beep(f, 0.5, t + i * 280, 0.22));
+      Sfx.done(t);
     }
     Draw.updateKitchen(S.round, t);
     if (Clock.phase(S.round, t) === "done" && t - S.round.finishedAt >= CONFIG.RESULT_DELAY_MS) showResult();
