@@ -306,16 +306,12 @@ const Draw = (() => {
       const parts = [frame, ring, fire, pan, food, steam, label, cap, status, result];
       // 判定は2行になるので、その高さをとっておく
       const bottom = status.y + Math.max(status.style.fontSize * 1.4, result.style.lineHeight * 2);
-      // 入る前の案内。エクストラでは、いつ入るかを書く（狭い画面では短く）
-      const s = it.drop / 1000;
-      const waitText = !round.level.extra ? "まだ数えない"
-        : pw >= 120 ? (it.drop ? `合図の${s}秒後に入る` : "合図と同時に入る") : `+${s}秒で入る`;
       box.addChild(...parts, burst);
       box.eventMode = "static";
       box.cursor = "pointer";
       box.hitArea = new PIXI.Rectangle(-pw * 0.6, -pw * 0.75, pw * 1.4, bottom + pw * 0.75);
       root.addChild(box);
-      return { box, food, fire, steam, frame, ring, burst, capBg, capText, kc, status, result, bottom, waitText, item: it, state: null, revealed: false, plated: false, w: pw };
+      return { box, food, fire, steam, frame, ring, burst, capBg, capText, kc, status, result, bottom, item: it, state: null, revealed: false, plated: false, w: pw };
     });
 
     // お皿：取り出した食材がここに飛んできて、ハンバーガーに積み上がる
@@ -407,10 +403,10 @@ const Draw = (() => {
           .fill(state === "count" ? C.accent : 0x2a2a2e)
           .stroke({ width: 2, color: state === "count" ? 0xffd08a : 0x55555e });
         p.capText.style.fill = state === "count" ? 0x2a1a0c : state === "done" ? C.sub : C.text;
-        p.status.text = state === "wait" ? p.waitText
+        p.status.text = state === "wait" ? "まだ数えない"
           : state === "count" ? (w >= 170 ? `${Clock.fmtTarget(it.target)}たったと思ったら ${key} を押す` : `${Clock.fmtTarget(it.target)}たったら ${key}`)
           : "";
-        p.status.style.fill = state === "count" ? C.text : round.level.extra ? C.accent : C.sub;
+        p.status.style.fill = state === "count" ? C.text : C.sub;
       }
 
       // 数え始めた瞬間の合図（フライパンから輪が広がり、「数え始め！」が出て消える）
