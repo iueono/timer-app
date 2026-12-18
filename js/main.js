@@ -25,7 +25,9 @@
       new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
     ]);
   } catch (e) { logo = null; }
-  Draw.init(app, logo);
+  // スマホなど、指でさわって操作する画面か（マウスをのせられず、指で押す）。画面の案内を「タップ」にする
+  const touch = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+  Draw.init(app, logo, { touch });
 
   // ---- いまの時刻 ----
   // performance.now() はページを開いた瞬間からのミリ秒で、OS の時計が変わってもずれない。
@@ -415,12 +417,14 @@
     S.scene = "title";
     newBus();
     bgmStart();
-    const { levels, zukan: zukanBtn } = Draw.showTitle(best, zukan);
+    const { levels, zukan: zukanBtn, bgm } = Draw.showTitle(best, zukan, { bgm: bgmEnabled });
     levels.forEach((btn, i) => {
       btn.on("pointertap", () => startLevel(CONFIG.LEVELS[i]));
       btn.on("pointerover", () => Sfx.hover()); // マウスをのせたら「ポッ」
     });
     zukanBtn.on("pointertap", showZukan);
+    // BGM のボタン（指でさわる画面だけ。キーボードでは M キー）
+    if (bgm) bgm.on("pointertap", () => { toggleBgm(); bgm.setLabel(Draw.bgmLabel(bgmEnabled)); });
   };
 
   const showZukan = () => {
