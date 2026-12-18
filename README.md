@@ -51,6 +51,7 @@ VS Code の Live Server で `index.html` を開いてください。PixiJS は C
 ```
 index.html        骨組み
 style.css         見た目
+assets/logo.png   タイトルのロゴ画像（読みこめないときは文字の看板を描く）
 js/config.js      設定（レシピ、判定の基準、色など）
 js/clock.js       時間の計算（ズレ、点数、結果のまとめ）
 js/draw.js        PixiJS での描画

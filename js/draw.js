@@ -6,8 +6,10 @@ const Draw = (() => {
   let scene = null; // いま表示している画面のコンテナ
   let K = null; // キッチン画面の部品
 
-  const init = (pixiApp) => {
+  let logoTex = null; // タイトルのロゴ画像（なければ文字の看板）
+  const init = (pixiApp, logo = null) => {
     app = pixiApp;
+    logoTex = logo;
     // 演出（紙吹雪・火花・跳ねる文字）は、画面のいちばん手前の専用の層に描く
     fxLayer = new PIXI.Container();
     fxG = new PIXI.Graphics();
@@ -646,8 +648,22 @@ const Draw = (() => {
     const { width: W, height: H } = app.screen;
     const compact = W < 720;
 
-    // お店の外観（日よけと看板）。看板の文字がタイトル
-    const signBottom = drawShop(root, W, H, { sign: "big" });
+    // お店の外観（日よけと看板）。ロゴ画像があれば、看板のかわりに日よけの前に大きく出す
+    let signBottom;
+    let logo = null;
+    if (logoTex) {
+      drawShop(root, W, H);
+      logo = new PIXI.Sprite(logoTex);
+      const lw = Math.min(W * 0.94, 640, H * 0.36 * (logoTex.width / logoTex.height));
+      logo.anchor.set(0.5);
+      logo.scale.set(lw / logoTex.width);
+      const lh = lw * (logoTex.height / logoTex.width);
+      logo.position.set(W / 2, awningH(H) * 0.25 + lh / 2);
+      root.addChild(logo);
+      signBottom = logo.y + lh / 2 - lh * 0.04; // 画像の下の余白のぶん少し詰める
+    } else {
+      signBottom = drawShop(root, W, H, { sign: "big" });
+    }
     // 遊び方を、起こる順に3つの手順で書く（左そろえのまとまりを画面の中央に置く）
     const lead = text(
       [
@@ -660,19 +676,21 @@ const Draw = (() => {
     lead.position.set(W / 2, signBottom + 18);
     root.addChild(lead);
 
-    // トレーにのったハンバーガーの飾り
+    // トレーにのったハンバーガーの飾り（ロゴに食材が描かれているときは省く）
     const deco = new PIXI.Graphics();
-    const dw = compact ? 80 : 100;
-    drawBurger(deco, W / 2, lead.y + lead.height + dw * 1.0, dw, [
-      { key: "bun", error: 0 }, { key: "patty", error: 0 }, { key: "cheese", error: 0 },
-    ]);
-    root.addChild(deco);
+    const dw = logo ? 0 : compact ? 80 : 100;
+    if (!logo) {
+      drawBurger(deco, W / 2, lead.y + lead.height + dw * 1.0, dw, [
+        { key: "bun", error: 0 }, { key: "patty", error: 0 }, { key: "cheese", error: 0 },
+      ]);
+      root.addChild(deco);
+    }
 
     // 5つのレベルを1列に並べる。スマホほど狭いときだけ2列にする
     const cols = W < 640 ? 2 : CONFIG.LEVELS.length;
     const bw = Math.min(220, (W - 40 - (cols - 1) * 16) / cols);
     const bh = 112;
-    const top = lead.y + lead.height + dw * 1.25;
+    const top = lead.y + lead.height + (logo ? 22 : dw * 1.25);
     const buttons = CONFIG.LEVELS.map((lv, i) => {
       const b = best[lv.id];
       // ボタンが細いときは、ひとこと（note）を省いて文字も小さくする
@@ -702,6 +720,7 @@ const Draw = (() => {
 
     // 開いたときに、ボタンが順に下から跳ねて出てくる。ハンバーガーはふわふわ浮かび、看板のまわりがきらきらする
     const openAt = fxNow;
+    const logoScale = logo ? logo.scale.x : 1;
     const homes = [...buttons, zukan].map((b) => b.y);
     const decoY = deco.y;
     anims.push((now) => {
@@ -711,8 +730,15 @@ const Draw = (() => {
         b.alpha = clamp01(k * 2);
       });
       deco.y = decoY + Math.sin(now * 0.003) * 5;
+      // ロゴ: 開いたときにぽんと大きくなって出て、そのあとはゆっくり呼吸するように大きさが変わる
+      if (logo) {
+        const lk = clamp01((now - openAt) / 500);
+        logo.scale.set(logoScale * (0.5 + 0.5 * backOut(lk)) * (1 + Math.sin(now * 0.0025) * 0.012));
+        logo.rotation = Math.sin(now * 0.0016) * 0.01;
+      }
       if (Math.random() < 0.25) {
-        spawn("star", W / 2 + rand(-1, 1) * Math.min(W * 0.32, 260), rand(awningH(H), signBottom), {
+        const sx = logo ? logo.width * 0.42 : Math.min(W * 0.32, 260);
+        spawn("star", W / 2 + rand(-1, 1) * sx, rand(logo ? logo.y - logo.height * 0.4 : awningH(H), signBottom), {
           vy: rand(-30, -10), vr: rand(-3, 3), size: rand(4, 9), life: rand(600, 1100), color: pick([C.mustard, 0xffffff, 0xffe08a]),
         });
       }

@@ -25,6 +25,8 @@ git push -u origin develop
 timer-app/
 ├── index.html      骨組み（PixiJS と js/ のファイルを読み込むだけ）
 ├── style.css       見た目（ページ全体を PixiJS の画面にする）
+├── assets/
+│   └── logo.png    タイトル画面のロゴ画像
 ├── js/
 │   ├── config.js   設定（レベルのレシピと焼き時間、食材をフライパンに入れる時刻、判定の基準、称号、色、文字、音）
 │   ├── clock.js    時間の計算（ラウンドの状態、取り出した時刻とズレ、点数、結果のまとめ）
