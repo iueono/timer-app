@@ -503,12 +503,15 @@ const Draw = (() => {
       return btn;
     });
 
-    // ボタンの段のすぐ下に置く（画面の下端に固定すると、ボタンと重なることがある）
+    // ボタンの段のすぐ下に、図鑑のボタンと操作の案内を置く（画面の下端に固定すると、ボタンと重なることがある）
     const rows = Math.ceil(CONFIG.LEVELS.length / cols);
+    const rowsBottom = top + rows * bh + (rows - 1) * 16;
+    const zukan = button("ハンバーガー図鑑 [Z]", 230, 44, { size: 16 });
+    zukan.position.set(W / 2, rowsBottom + 16 + 22);
     const hint = text(`キーボードの 1〜${CONFIG.LEVELS.length} でもレベルを選べます`, 13, C.sub, { anchor: [0.5, 0] });
-    hint.position.set(W / 2, top + rows * bh + (rows - 1) * 16 + 14);
-    root.addChild(hint);
-    return buttons;
+    hint.position.set(W / 2, zukan.y + 22 + 10);
+    root.addChild(zukan, hint);
+    return { levels: buttons, zukan };
   };
 
   // ---- キッチン画面 ----
@@ -752,6 +755,121 @@ const Draw = (() => {
     }
   };
 
+  // ---- ハンバーガー図鑑 ----
+  // 1つのメニューのカード。e は保存した記録（まだ作っていなければ undefined）。
+  // vertical: 縦長のカード（広い画面で横に並べる）か、横長のカード（狭い画面で縦に並べる）か
+  // 戻り値: { c: カード, h: 高さ, paint(h): 指定の高さで背景を描く }
+  const zukanCard = (lv, e, w, vertical) => {
+    const c = new PIXI.Container();
+    const bg = new PIXI.Graphics();
+    c.addChild(bg);
+    const got = !!e;
+    const ink = got ? C.ink : C.sub;
+    const pad = 12;
+    // ハンバーガー：作ったことがあれば、ベストのときの焼き加減で描く。まだなら黒いシルエット
+    const bw = vertical ? Math.min(70, w * 0.34) : 56;
+    const burger = new PIXI.Graphics();
+    const items = lv.items.map((it) => ({ key: it.key, error: got && e.bestErrors ? e.bestErrors[it.key] || 0 : 0 }));
+    const textX = vertical ? pad : pad + bw * 2 + 12;
+    const tw = w - textX - pad;
+    const no = text(`No.${lv.id}`, 12, got ? C.ketchup : C.sub, { bold: true });
+    no.position.set(pad, pad);
+    let y;
+    if (vertical) {
+      drawBurger(burger, w / 2, pad + 18 + bw * 1.05, bw, items);
+      y = pad + 18 + bw * 1.05 + bw * 0.16 + 8;
+    } else {
+      drawBurger(burger, pad + bw, pad + 14 + bw * 1.05, bw, items);
+      y = pad;
+    }
+    if (!got) {
+      burger.tint = 0x000000;
+      burger.alpha = 0.55;
+    }
+    c.addChild(burger, no);
+    const opt = (o) => (vertical ? { ...o, anchor: [0.5, 0], align: "center" } : o);
+    const put = (t, gap) => {
+      t.position.set(vertical ? w / 2 : textX, y);
+      c.addChild(t);
+      y += t.height + gap;
+    };
+    put(text(got ? lv.menu : "？？？", 15, got ? C.ketchup : C.text, opt({ bold: true, wrap: tw })), 2);
+    const parts = got ? lv.items.map((it) => CONFIG.INGREDIENTS[it.key].name).join("・") : lv.items.map(() => "？").join("・");
+    put(text(parts, 12, ink, opt({ wrap: tw })), 4);
+    put(text(got ? lv.desc : `Lv.${lv.id} ${lv.name} で作ると、図鑑にのります`, 12, ink, opt({ wrap: tw, lineHeight: 18 })), 6);
+    if (got) {
+      const stats = vertical
+        ? `ベスト ${e.bestScore}点\n${e.bestRank}\n作った回数 ${e.count}回`
+        : `ベスト ${e.bestScore}点（${e.bestRank}）・作った回数 ${e.count}回`;
+      put(text(stats, 12, C.ink, opt({ bold: true, wrap: tw, lineHeight: 18 })), 4);
+    }
+    const h = Math.max(y + pad - 4, vertical ? 0 : pad + 14 + bw * 1.25 + pad);
+    const paint = (hh) => {
+      bg.clear().roundRect(0, 0, w, hh, 12)
+        .fill(got ? C.paper : 0x3a1d19)
+        .stroke({ width: 2, color: got ? C.mustard : 0x6a3a30 });
+    };
+    paint(h);
+    return { c, h, paint };
+  };
+
+  // 戻り値: { back } ボタン
+  const showZukan = (zukan) => {
+    const root = clearScene();
+    const { width: W, height: H } = app.screen;
+    const signBottom = drawShop(root, W, H, { sign: "small" });
+    const shopParts = root.children.length;
+
+    const got = CONFIG.LEVELS.filter((lv) => zukan[lv.id]).length;
+    const head = text("ハンバーガー図鑑", W < 640 ? 26 : 34, C.mustard, { pop: true, anchor: [0.5, 0] });
+    head.position.set(W / 2, signBottom + 12);
+    const prog = text(`図鑑にのったハンバーガー  ${got} / ${CONFIG.LEVELS.length}`, 14, C.sub, { anchor: [0.5, 0] });
+    prog.position.set(W / 2, head.y + head.height + 4);
+    root.addChild(head, prog);
+
+    // 広い画面ではカードを横に並べ、狭い画面では横長のカードを縦に並べる
+    const vertical = W >= 760;
+    const gap = 14;
+    const n = CONFIG.LEVELS.length;
+    const cw = vertical ? Math.min(210, (W - 32 - gap * (n - 1)) / n) : Math.min(560, W - 32);
+    const x0 = vertical ? W / 2 - (n * cw + (n - 1) * gap) / 2 : W / 2 - cw / 2;
+    const top = prog.y + prog.height + 16;
+    const cards = CONFIG.LEVELS.map((lv) => zukanCard(lv, zukan[lv.id], cw, vertical));
+    let bottom = top;
+    if (vertical) {
+      const h = Math.max(...cards.map((k) => k.h));
+      cards.forEach((k, i) => {
+        k.paint(h);
+        k.c.position.set(x0 + i * (cw + gap), top);
+        root.addChild(k.c);
+      });
+      bottom = top + h;
+    } else {
+      cards.forEach((k) => {
+        k.c.position.set(x0, bottom);
+        root.addChild(k.c);
+        bottom += k.h + 10;
+      });
+      bottom -= 10;
+    }
+
+    const back = button("タイトルへ [Esc]", 200, 46, { size: 16 });
+    back.position.set(W / 2, bottom + 20 + 23);
+    root.addChild(back);
+
+    // 画面の高さに入りきらないときは、背景はそのままで中身だけ縮める（看板の下端を基準に）
+    const need = back.y + 23 + 12;
+    if (need > H) {
+      const body = new PIXI.Container();
+      body.addChild(...root.children.slice(shopParts));
+      const k = (H - signBottom) / (need - signBottom);
+      body.scale.set(k);
+      body.position.set((W - W * k) / 2, signBottom * (1 - k));
+      root.addChild(body);
+    }
+    return { back };
+  };
+
   // ---- 結果画面 ----
   // 戻り値: { retry, back } ボタン
   const showResult = (round, sum, best, isNewBest) => {
@@ -901,5 +1019,5 @@ const Draw = (() => {
     return { retry, back };
   };
 
-  return { init, showTitle, showKitchen, updateKitchen, showResult };
+  return { init, showTitle, showKitchen, updateKitchen, showResult, showZukan };
 })();

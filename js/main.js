@@ -37,6 +37,28 @@
   };
   let best = loadBest();
 
+  // ---- ハンバーガー図鑑の記録 ----
+  // { レベルid: { count: 作った回数, bestScore, bestRank: 称号, bestErrors: { 食材: ズレ[ミリ秒] } } }
+  const loadZukan = () => {
+    try { return JSON.parse(localStorage.getItem(CONFIG.ZUKAN_KEY)) || {}; } catch (e) { return {}; }
+  };
+  const saveZukan = (z) => {
+    try { localStorage.setItem(CONFIG.ZUKAN_KEY, JSON.stringify(z)); } catch (e) { /* 保存できなくても遊べる */ }
+  };
+  let zukan = loadZukan();
+  // 1回作るごとに図鑑を更新する。ベストを更新したら、そのときの焼き加減も残す
+  const recordZukan = (level, sum, score) => {
+    const prev = zukan[level.id] || { count: 0, bestScore: -1 };
+    const entry = { ...prev, count: prev.count + 1 };
+    if (score > prev.bestScore) {
+      entry.bestScore = score;
+      entry.bestRank = sum.rank.title;
+      entry.bestErrors = Object.fromEntries(sum.items.map((it) => [it.key, Math.round(it.error)]));
+    }
+    zukan = { ...zukan, [level.id]: entry };
+    saveZukan(zukan);
+  };
+
   // ---- 音 ----
   let audioCtx = null;
   const ensureAudio = () => {
@@ -67,7 +89,14 @@
 
   const showTitle = () => {
     S.scene = "title";
-    Draw.showTitle(best).forEach((btn, i) => btn.on("pointertap", () => startLevel(CONFIG.LEVELS[i])));
+    const { levels, zukan: zukanBtn } = Draw.showTitle(best);
+    levels.forEach((btn, i) => btn.on("pointertap", () => startLevel(CONFIG.LEVELS[i])));
+    zukanBtn.on("pointertap", showZukan);
+  };
+
+  const showZukan = () => {
+    S.scene = "zukan";
+    Draw.showZukan(zukan).back.on("pointertap", showTitle);
   };
 
   const bindKitchen = () => {
@@ -104,6 +133,7 @@
         best = { ...best, [S.level.id]: score };
         saveBest(best);
       }
+      recordZukan(S.level, S.sum, score);
       [523, 659, 784].forEach((f, i) => beep(f, 0.25, now() + i * 120, 0.2));
     }
     const { retry, back } = Draw.showResult(S.round, S.sum, best[S.level.id], S.isNewBest);
@@ -118,6 +148,9 @@
     if (S.scene === "title") {
       const n = Number(k);
       if (n >= 1 && n <= CONFIG.LEVELS.length) startLevel(CONFIG.LEVELS[n - 1]);
+      if (k === "z") showZukan();
+    } else if (S.scene === "zukan") {
+      if (k === "escape") showTitle();
     } else if (S.scene === "kitchen") {
       const i = CONFIG.KEYS.indexOf(k);
       if (i >= 0 && i < S.round.items.length) takeOut(i, inputTime(e));
@@ -134,6 +167,7 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       if (S.scene === "title") showTitle();
+      else if (S.scene === "zukan") showZukan();
       else if (S.scene === "kitchen") bindKitchen();
       else showResult();
     }, 150);

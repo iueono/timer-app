@@ -16,26 +16,26 @@ const CONFIG = {
   SHOP_NAME: "同時調理キッチン",
   SHOP_SUB: "HAMBURGER",
 
-  // レベルごとのレシピ（menu: 注文票とレシートに出す商品名）
+  // レベルごとのレシピ（menu: 注文票とレシートに出す商品名、desc: 図鑑の説明）
   //   target: ちょうどよい焼き時間 [ミリ秒]
   //   drop:   焼き始めの合図から、その食材をフライパンに入れるまで [ミリ秒]（書かなければ 0 = 合図と同時）
   //           フライパンに入れた瞬間から、その食材の焼き時間を数える
   LEVELS: [
-    { id: 1, name: "練習", menu: "ハンバーグ単品", note: "まずは1つだけ", items: [{ key: "patty", target: 5000 }] },
-    { id: 2, name: "2品同時", menu: "ハンバーガー", note: "短い時間と長い時間", items: [{ key: "bun", target: 3000 }, { key: "patty", target: 8000 }] },
+    { id: 1, name: "練習", menu: "ハンバーグ単品", desc: "まずはここから。パティ1枚に集中して、焼き時間を体で覚えよう。", note: "まずは1つだけ", items: [{ key: "patty", target: 5000 }] },
+    { id: 2, name: "2品同時", menu: "ハンバーガー", desc: "バンズとパティだけのシンプルな一品。短い時間と長い時間を同時に数える。", note: "短い時間と長い時間", items: [{ key: "bun", target: 3000 }, { key: "patty", target: 8000 }] },
     {
-      id: 3, name: "3品同時", menu: "チーズバーガー", note: "定番の組み合わせ",
+      id: 3, name: "3品同時", menu: "チーズバーガー", desc: "お店の定番。チーズのとろけ具合が味の決め手。", note: "定番の組み合わせ",
       items: [{ key: "bun", target: 3000 }, { key: "cheese", target: 5000 }, { key: "patty", target: 10000 }],
     },
     {
-      id: 4, name: "4品同時", menu: "ベーコンチーズバーガー", note: "近い時間で迷う",
+      id: 4, name: "4品同時", menu: "ベーコンチーズバーガー", desc: "具材4つのボリューム満点。近い焼き時間に惑わされないで。", note: "近い時間で迷う",
       items: [{ key: "bun", target: 4000 }, { key: "cheese", target: 6000 }, { key: "bacon", target: 7000 }, { key: "patty", target: 9000 }],
     },
     {
       // エクストラ：特別な具材（和牛・目玉焼き・パイナップル）のスペシャルバーガー。フライパンに入れる時刻も4品でばらばら。
       // 取り出す順番は、入れた順とも焼き時間の順とも違う
       //   和牛パティ 0秒+9秒=9秒、目玉焼き 1秒+6秒=7秒、焼きパイナップル 2秒+4秒=6秒、バンズ 3秒+5秒=8秒
-      id: 5, name: "エクストラ", menu: "スペシャルバーガー", note: "入れる時間もばらばら", extra: true,
+      id: 5, name: "エクストラ", menu: "スペシャルバーガー", desc: "和牛・目玉焼き・焼きパイナップルの特別メニュー。入れる時間もばらばら。", note: "入れる時間もばらばら", extra: true,
       items: [
         { key: "wagyu", target: 9000, drop: 0 },
         { key: "egg", target: 6000, drop: 1000 },
@@ -154,4 +154,6 @@ const CONFIG = {
 
   // ベストスコアの保存先（localStorage のキー）
   STORAGE_KEY: "simul-kitchen-best",
+  // ハンバーガー図鑑の保存先（レベルごとに、作った回数・ベストの点数・称号・そのときの焼き加減）
+  ZUKAN_KEY: "simul-kitchen-zukan",
 };
