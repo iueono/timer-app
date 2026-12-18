@@ -7,9 +7,11 @@ const Draw = (() => {
   let K = null; // キッチン画面の部品
 
   let logoTex = null; // タイトルのロゴ画像（なければ文字の看板）
-  const init = (pixiApp, logo = null) => {
+  let touch = false; // スマホなど、指でさわって操作する画面（キーボードの案内を出さず「タップ」と書く）
+  const init = (pixiApp, logo = null, opts = {}) => {
     app = pixiApp;
     logoTex = logo;
+    touch = !!opts.touch;
     // 演出（紙吹雪・火花・跳ねる文字）は、画面のいちばん手前の専用の層に描く
     fxLayer = new PIXI.Container();
     fxG = new PIXI.Graphics();
@@ -230,6 +232,12 @@ const Draw = (() => {
     return t;
   };
 
+  // 文字が幅 w に入りきらなければ、折り返さずに小さくする（言葉の途中で改行されないように）
+  const fitWidth = (t, w) => {
+    t.scale.set(1);
+    if (t.width > w) t.scale.set(w / t.width);
+  };
+
   // 押せるボタン（main.js が .on("pointertap", …) をつける）
   const button = (label, w, h, opts = {}) => {
     const b = new PIXI.Container();
@@ -249,6 +257,7 @@ const Draw = (() => {
     } else {
       b.addChild(bg, t);
     }
+    b.setLabel = (str) => { t.text = str; };
     b.eventMode = "static";
     b.cursor = "pointer";
     b.on("pointerover", () => { paint(true); b.scale.set(1.05); }).on("pointerout", () => { paint(false); b.scale.set(1); });
@@ -419,6 +428,13 @@ const Draw = (() => {
   };
 
   // ---- お店の背景（タイルの壁・日よけ・看板・カウンター） ----
+  // 木のカウンター（上端の y が ct）
+  const drawCounter = (g, W, H, ct) => {
+    g.rect(0, ct, W, H - ct).fill(C.wood);
+    for (let x = 30; x < W; x += 60) g.rect(x, ct + 12, 2, H - ct - 12).fill({ color: 0x000000, alpha: 0.15 }); // 板の継ぎ目
+    g.rect(0, ct, W, 10).fill(C.woodTop);
+    g.rect(0, ct + 10, W, 3).fill({ color: 0x000000, alpha: 0.25 });
+  };
   const awningH = (H) => Math.max(30, Math.min(52, H * 0.06));
   // opts.sign: 看板の大きさ（"big" はタイトル画面、"small" はほかの画面）
   // opts.counterTop: カウンターの上端の y（書かなければカウンターは描かない）
@@ -437,14 +453,7 @@ const Draw = (() => {
     wall.fill(C.tile);
     root.addChild(wall);
     const g = new PIXI.Graphics();
-    // 木のカウンター
-    if (opts.counterTop !== undefined) {
-      const ct = opts.counterTop;
-      g.rect(0, ct, W, H - ct).fill(C.wood);
-      for (let x = 30; x < W; x += 60) g.rect(x, ct + 12, 2, H - ct - 12).fill({ color: 0x000000, alpha: 0.15 }); // 板の継ぎ目
-      g.rect(0, ct, W, 10).fill(C.woodTop);
-      g.rect(0, ct + 10, W, 3).fill({ color: 0x000000, alpha: 0.25 });
-    }
+    if (opts.counterTop !== undefined) drawCounter(g, W, H, opts.counterTop);
     // 日よけ（赤とクリームのストライプ。下のふちは波形）
     const ah = awningH(H);
     const sw = Math.max(36, Math.min(60, W / 14));
@@ -531,8 +540,10 @@ const Draw = (() => {
   };
 
   // 1行だけの注文票（狭い画面用）。(cx, y) は上の中心
-  const drawTicketStrip = (root, cx, y, round) => {
+  // maxW: 紙の幅の上限（入りきらなければ文字を小さくする）
+  const drawTicketStrip = (root, cx, y, round, maxW = Infinity) => {
     const t = text(`ご注文 ${orderNo(round)}　${round.level.menu}（Lv.${round.level.id}）`, 13, C.ink, { bold: true, anchor: [0.5, 0] });
+    if (t.width + 24 > maxW) t.scale.set((maxW - 24) / t.width);
     const g = new PIXI.Graphics();
     g.rect(cx - t.width / 2 - 12, y, t.width + 24, t.height + 8).fill(C.paper);
     t.position.set(cx, y + 4);
@@ -762,9 +773,13 @@ const Draw = (() => {
     return { c, h, burger, glow, by: by2 };
   };
 
-  // 戻り値: { levels: レベルごとのカード, zukan: 図鑑のボタン }
+  // BGM のオン・オフのボタンの文字
+  const bgmLabel = (on) => `♪ BGM ${on ? "オン" : "オフ"}`;
+
+  // 戻り値: { levels: レベルごとのカード, zukan: 図鑑のボタン, bgm: BGM のボタン（指でさわる画面だけ。ほかは null） }
   // zukan: 図鑑の記録（カードに、そのメニューで集めた段階を出す）
-  const showTitle = (best, zukanData = {}) => {
+  // opts.bgm: BGM がオンか
+  const showTitle = (best, zukanData = {}, opts = {}) => {
     const root = clearScene();
     const { width: W, height: H } = app.screen;
     const compact = W < 720;
@@ -797,7 +812,9 @@ const Draw = (() => {
       [
         "1．食材がフライパンに入った瞬間から、数え始める",
         `2．タイマーは${CONFIG.SHOW_ELAPSED_MS / 1000}秒で消える。あとは頭の中で数えつづける`,
-        `3．目標の時間がたったと思ったら、キー（${CONFIG.KEYS.join("・").toUpperCase()}）かクリックで取り出す`,
+        touch
+          ? "3．目標の時間がたったと思ったら、フライパンをタップして取り出す"
+          : `3．目標の時間がたったと思ったら、キー（${CONFIG.KEYS.join("・").toUpperCase()}）かクリックで取り出す`,
       ].join("\n"),
       compact ? 13 : 16, C.sub, { anchor: [0.5, 0], align: "left", wrap: W * 0.9, lineHeight: compact ? 20 : 25 },
     );
@@ -836,14 +853,25 @@ const Draw = (() => {
     // カードの段のすぐ下に、図鑑のボタンと操作の案内を置く
     const rows = Math.ceil(CONFIG.LEVELS.length / cols);
     const rowsBottom = top + rows * bh + (rows - 1) * gap;
-    const zukan = button("ハンバーガー図鑑 [Z]", 230, 44, { size: 16 });
+    const zukan = button(touch ? "ハンバーガー図鑑" : "ハンバーガー図鑑 [Z]", 230, 44, { size: 16 });
     zukan.position.set(W / 2, rowsBottom + 14 + 22);
-    const hint = text(`キーボードの 1〜${CONFIG.LEVELS.length} でもメニューを選べます　／　M で BGM オン・オフ`, 13, C.sub, { anchor: [0.5, 0], align: "center", wrap: W - 32 });
-    hint.position.set(W / 2, zukan.y + 22 + 8);
-    root.addChild(zukan, hint);
+    root.addChild(zukan);
+    // キーボードのある画面は操作の案内。指でさわる画面は、M キーのかわりに BGM のボタンを置く
+    let bgm = null;
+    let need;
+    if (touch) {
+      bgm = button(bgmLabel(opts.bgm !== false), 150, 36, { size: 14 });
+      bgm.position.set(W / 2, zukan.y + 22 + 10 + 18);
+      root.addChild(bgm);
+      need = bgm.y + 18 + 12;
+    } else {
+      const hint = text(`キーボードの 1〜${CONFIG.LEVELS.length} でもメニューを選べます　／　M で BGM オン・オフ`, 13, C.sub, { anchor: [0.5, 0], align: "center", wrap: W - 32 });
+      hint.position.set(W / 2, zukan.y + 22 + 8);
+      root.addChild(hint);
+      need = hint.y + hint.height + 10;
+    }
 
     // 画面の高さに入りきらないときは、背景はそのままで中身だけ縮める
-    const need = hint.y + hint.height + 10;
     if (need > H) {
       const body = new PIXI.Container();
       body.addChild(...root.children.slice(shopParts));
@@ -899,7 +927,7 @@ const Draw = (() => {
         });
       }
     });
-    return { levels: cards.map((k) => k.c), zukan };
+    return { levels: cards.map((k) => k.c), zukan, bgm };
   };
 
   // ---- キッチン画面 ----
@@ -908,29 +936,50 @@ const Draw = (() => {
     const root = clearScene();
     const { width: W, height: H } = app.screen;
     const n = round.items.length;
-    const slot = Math.min(260, (W - 40) / n);
-    const pw = slot * 0.78; // フライパンの幅
-    // お店の背景はカウンターの高さが決まってから描くので、入れ物だけ先に一番下に置く
+    // お店の背景（壁・日よけ・看板）と注文票。カウンターはトレーの高さが決まってから描く
     const shop = new PIXI.Container();
     root.addChild(shop);
-    const big = text("", Math.min(96, H * 0.12), C.text, { bold: true, anchor: [0.5, 0.5], mono: true });
-    big.position.set(W / 2, H * 0.2);
-    const msg = text("", 18, C.sub, { anchor: [0.5, 0.5], align: "center", wrap: W - 32 });
-    msg.position.set(W / 2, H * 0.2 + Math.min(96, H * 0.12) * 0.75);
+    const signBottom = drawShop(shop, W, H, { sign: "small" });
+    const ticketW = 190;
+    // 注文票は、広い画面では左上のレールに留める。狭い画面では看板の下に1行で出す
+    let headBottom = signBottom;
+    if (W >= 1000) drawTicket(shop, 24, awningH(H) + 26, ticketW, round);
+    else headBottom = drawTicketStrip(shop, W / 2, signBottom + 4, round, W - 16);
 
-    // フライパンの高さ。下にお皿を置くので上寄りにするが、
-    // 上で待っている食材（フライパンから幅の約0.7倍の高さまで）が説明文（2行ぶん）にかからないようにする
-    const panY = Math.max(H * 0.5, msg.y + 30 + pw * 0.72);
+    // 上の大きな表示（カウントダウン・経過時間）と説明文。看板（注文票）の下に順に積む
+    const bigSize = Math.min(96, H * 0.12, W * 0.2);
+    const big = text("", bigSize, C.text, { bold: true, anchor: [0.5, 0.5], mono: true });
+    big.position.set(W / 2, headBottom + 6 + bigSize * 0.6);
+    const msgSize = W < 480 ? 15 : H < 500 ? 16 : 18;
+    const msg = text("", msgSize, C.sub, { anchor: [0.5, 0], align: "center", wrap: W - 32, lineHeight: msgSize * 1.4 });
+    msg.position.set(W / 2, big.y + bigSize * 0.55);
+    // 説明文は場面で変わるので、いちばん長いものが入る高さをとっておく
+    // 指でさわる画面では「キーを押す」のかわりに「フライパンをタップ」と書く
+    const act = touch ? "そのフライパンをタップして" : "そのキーを押して";
+    const texts = {
+      countdown: (round.level.extra
+        ? "食材がフライパンに入った瞬間から数え始め。入る時刻はばらばら！\n"
+        : "食材がフライパンに入った瞬間から数え始め\n") + `目標の時間がたったと思ったら、${act}取り出す`,
+      waiting: "光っているフライパンは数え中。まだのものは、入る瞬間を見のがさないで！",
+      hidden: `タイマーは消えました。頭の中で数えて、時間がたったと思ったら${touch ? "タップ" : "キーを押す"}！`,
+    };
+    let msgH = 0;
+    for (const k in texts) { msg.text = texts[k]; msgH = Math.max(msgH, msg.height); }
+    msg.text = "";
+    const areaTop = msg.y + msgH + 8;
 
-    // コンロ台
-    const stove = new PIXI.Graphics();
-    stove.roundRect(W / 2 - (slot * n) / 2 - 10, panY - pw * 0.55, slot * n + 20, pw * 1.05, 24).fill(C.stove);
-    root.addChild(stove, big, msg);
+    // フライパンの並べ方。ふつうは横1列。縦長の狭い画面（スマホを縦に持ったとき）は2列にして、1つ1つを大きくする
+    const cols = n >= 3 && W < 560 && H > W ? 2 : n;
+    const rows = Math.ceil(n / cols);
+    const slot = Math.min(260, (W - 40) / cols);
+    // トレー：取り出した食材がここに飛んできて、ハンバーガーに積み上がる
+    const plateW = Math.min(140, H * 0.14, W * 0.3);
+    const plateArea = plateW * 1.15 + 8; // トレーの上に積むハンバーガーとトレーの高さ
+    const above = (w) => w * 0.62; // フライパンの中心から上に使う高さ（上で待っている食材・「数え始め！」の文字）
 
-    const pans = round.items.map((it, i) => {
-      const x = W / 2 - (slot * n) / 2 + slot * (i + 0.5);
+    // 1つのフライパンと、その下の文字（食材名と目標時間 → 押すキー → いまやること）を作る
+    const makePan = (it, i, pw, sw) => {
       const box = new PIXI.Container();
-      box.position.set(x - pw * 0.1, panY); // 取っ手のぶん左へ
       const pan = new PIXI.Graphics();
       drawPan(pan, pw);
       // コンロの火（フライパンの下。数えている間だけ燃える）
@@ -946,35 +995,75 @@ const Draw = (() => {
       burst.y = -pw * 0.45;
       burst.alpha = 0;
 
-      // フライパンの下：食材名と目標時間 → 押すキー → いまやること
+      // 食材名と目標時間。となりとぶつからないよう、入りきらなければ小さくする
       const label = text(`${it.name}  ${Clock.fmtTarget(it.target)}`, Math.max(14, pw * 0.11), C.text, { bold: true, anchor: [0.5, 0] });
+      if (label.width > sw - 8) label.scale.set((sw - 8) / label.width);
       label.y = pw * 0.36;
-      const kc = Math.max(26, pw * 0.17); // キーの大きさ
+      // 押すキー（指でさわる画面では出さない）
+      const kc = touch ? 0 : Math.max(26, pw * 0.17);
       const cap = new PIXI.Container();
       const capBg = new PIXI.Graphics();
-      const capText = text(CONFIG.KEYS[i].toUpperCase(), kc * 0.55, C.text, { bold: true, anchor: [0.5, 0.5], mono: true });
+      const capText = text(CONFIG.KEYS[i].toUpperCase(), Math.max(1, kc * 0.55), C.text, { bold: true, anchor: [0.5, 0.5], mono: true });
       cap.addChild(capBg, capText);
+      cap.visible = !touch;
       cap.y = label.y + label.height + 6 + kc / 2;
-      const status = text("", Math.max(12, pw * 0.075), C.sub, { anchor: [0.5, 0], align: "center", wrap: pw * 1.25 });
-      status.y = cap.y + kc / 2 + 6;
+      const status = text("", Math.max(12, pw * 0.075), C.sub, { anchor: [0.5, 0], align: "center" });
+      status.y = touch ? label.y + label.height + 4 : cap.y + kc / 2 + 6;
       // 取り出したあとの判定（「少し遅い」とズレ）。上の説明文とぶつからないよう、キーの下の status と入れかえて出す
-      const result = text("", Math.max(13, pw * 0.09), C.text, { bold: true, anchor: [0.5, 0], align: "center", wrap: pw * 1.3, lineHeight: Math.max(13, pw * 0.09) * 1.25 });
+      const result = text("", Math.max(13, pw * 0.09), C.text, { bold: true, anchor: [0.5, 0], align: "center", lineHeight: Math.max(13, pw * 0.09) * 1.25 });
       result.y = status.y;
-      const parts = [frame, ring, fire, pan, food, steam, label, cap, status, result];
       // 判定は2行になるので、その高さをとっておく
       const bottom = status.y + Math.max(status.style.fontSize * 1.4, result.style.lineHeight * 2);
-      box.addChild(...parts, burst);
+      box.addChild(frame, ring, fire, pan, food, steam, label, cap, status, result, burst);
       box.eventMode = "static";
       box.cursor = "pointer";
-      box.hitArea = new PIXI.Rectangle(-pw * 0.6, -pw * 0.75, pw * 1.4, bottom + pw * 0.75);
-      root.addChild(box);
-      return { box, food, fire, steam, frame, ring, burst, capBg, capText, kc, status, result, bottom, item: it, state: null, revealed: false, plated: false, w: pw };
+      return { box, food, fire, steam, frame, ring, burst, capBg, capText, kc, status, result, bottom, sw, item: it, state: null, revealed: false, plated: false, w: pw };
+    };
+
+    // フライパンの大きさ: 横幅で決めて、画面の高さに入りきらなければ小さくする
+    // 2列のときは、右のフライパンの取っ手が画面からはみ出さないよう少し小さめにする
+    let pw = slot * (cols < n ? 0.72 : 0.78);
+    let pans;
+    let rowH;
+    let sw; // 1つのフライパンの区画の幅（フライパンが小さくなったら、区画もつめる）
+    for (let tries = 0; ; tries++) {
+      sw = Math.min(slot, pw / 0.7);
+      pans = round.items.map((it, i) => makePan(it, i, pw, sw));
+      const bottom = Math.max(...pans.map((p) => p.bottom));
+      rowH = above(pw) + bottom + (rows > 1 ? 6 : 0);
+      const avail = H - plateArea - areaTop;
+      if (rows * rowH <= avail || tries >= 4 || pw <= 50) break;
+      pans.forEach((p) => p.box.destroy({ children: true }));
+      pw = Math.max(50, pw * Math.max(0.6, avail / (rows * rowH)));
+    }
+
+    // 余った高さは、フライパンとトレーのあいだに少しだけ分ける（フライパンを上寄りに）
+    const blockH = rows * rowH;
+    const spare = Math.max(0, H - plateArea - areaTop - blockH);
+    const top0 = areaTop + Math.min(spare * 0.35, 40);
+
+    // コンロ台（段ごと）
+    const stove = new PIXI.Graphics();
+    root.addChild(stove, big, msg);
+    pans.forEach((p, i) => {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const inRow = Math.min(cols, n - r * cols);
+      const x = W / 2 - (sw * inRow) / 2 + sw * (c + 0.5);
+      const y = top0 + r * rowH + above(pw);
+      p.box.position.set(x - pw * 0.1, y); // 取っ手のぶん左へ
+      // 押せる範囲は、そのフライパンの区画いっぱい（となりと重ならないようにする）
+      p.box.hitArea = new PIXI.Rectangle(-sw / 2 + pw * 0.1, -above(pw), sw, above(pw) + p.bottom);
+      if (c === 0) stove.roundRect(W / 2 - (sw * inRow) / 2 - 10, y - pw * 0.55, sw * inRow + 20, pw * 1.05, 24).fill(C.stove);
+      root.addChild(p.box);
     });
 
-    // トレー：取り出した食材がここに飛んできて、ハンバーガーに積み上がる
-    const plateW = Math.min(140, H * 0.14, W * 0.3);
-    const labelsBottom = panY + Math.max(...pans.map((p) => p.bottom));
+    const labelsBottom = top0 + (rows - 1) * rowH + above(pw) + Math.max(...pans.map((p) => p.bottom));
     const plateY = Math.min(H - plateW * 0.2, labelsBottom + plateW * 0.95 + 8);
+    // カウンター（トレーがのる）。お店の背景の入れ物の中で、看板より奥に描く
+    const counter = new PIXI.Graphics();
+    drawCounter(counter, W, H, plateY - plateW * 0.12);
+    shop.addChildAt(counter, 1);
     // できあがりのときにトレーの後ろで回る光
     const rays = sunburst(Math.min(W, H) * 0.45, C.mustard);
     rays.position.set(W / 2, plateY - plateW * 0.3);
@@ -987,17 +1076,11 @@ const Draw = (() => {
     plate.position.set(W / 2, plateY);
     root.addChild(plate);
 
-    // お店の背景（トレーがのるカウンターつき）と注文票
-    const signBottom = drawShop(shop, W, H, { sign: "small", counterTop: plateY - plateW * 0.12 });
-    const ticketW = 190;
-    // 注文票は、広い画面では左上のレールに留める。狭い画面では看板の下に1行で出す
-    if (W >= 1000) drawTicket(shop, 24, awningH(H) + 26, ticketW, round);
-    else drawTicketStrip(shop, W / 2, signBottom + 4, round);
     // 飛んでいる食材がお皿や文字の上を通るように、フライパンより手前に描く
     const flying = new PIXI.Container();
     root.addChild(flying);
 
-    K = { round, big, msg, pans, plate, rays, plateX: W / 2, plateY, plateW, flying, bigAt: -1e9, lastCount: null, landAt: -1e9 };
+    K = { round, big, msg, texts, pans, plate, rays, plateX: W / 2, plateY, plateW, flying, bigAt: -1e9, lastCount: null, landAt: -1e9 };
     return pans.map((p) => p.box);
   };
 
@@ -1054,9 +1137,7 @@ const Draw = (() => {
       const n = Math.ceil(-el / 1000);
       if (n !== K.lastCount) { K.lastCount = n; K.bigAt = now; }
       K.big.text = String(n);
-      K.msg.text = round.level.extra
-        ? "食材がフライパンに入った瞬間から数え始め。入る時刻はばらばら！\n目標の時間がたったと思ったら、そのキーを押して取り出す"
-        : "食材がフライパンに入った瞬間から数え始め\n目標の時間がたったと思ったら、そのキーを押して取り出す";
+      K.msg.text = K.texts.countdown;
     } else if (phase === "cooking") {
       // 焼き始めの合図：画面が光ってゆれる
       if (!K.started) {
@@ -1071,9 +1152,7 @@ const Draw = (() => {
         K.msg.text = "数え始め！";
       } else {
         K.big.text = "?.??";
-        K.msg.text = waiting
-          ? "光っているフライパンは数え中。まだのものは、入る瞬間を見のがさないで！"
-          : "タイマーは消えました。頭の中で数えて、時間がたったと思ったらキーを押す！";
+        K.msg.text = waiting ? K.texts.waiting : K.texts.hidden;
       }
     } else {
       // できあがり：お店の呼び出し
@@ -1165,10 +1244,12 @@ const Draw = (() => {
           .fill(state === "count" ? C.accent : 0x2a2a2e)
           .stroke({ width: 2, color: state === "count" ? 0xffd08a : 0x55555e });
         p.capText.style.fill = state === "count" ? 0x2a1a0c : state === "done" ? C.sub : C.text;
+        const act = touch ? "タップ" : key;
         p.status.text = state === "wait" ? "まだ数えない"
-          : state === "count" ? (w >= 170 ? `${Clock.fmtTarget(it.target)}たったと思ったら ${key} を押す` : `${Clock.fmtTarget(it.target)}たったら ${key}`)
+          : state === "count" ? (w >= 170 ? `${Clock.fmtTarget(it.target)}たったと思ったら ${act}${touch ? "" : " を押す"}` : `${Clock.fmtTarget(it.target)}たったら ${act}`)
           : "";
         p.status.style.fill = state === "count" ? C.text : C.sub;
+        fitWidth(p.status, p.sw - 6);
       }
 
       // 数え始めた瞬間の合図（フライパンから輪が広がり、「数え始め！」が出て消える）
@@ -1208,6 +1289,7 @@ const Draw = (() => {
         const v = Clock.verdict(it.error);
         p.result.text = `${it.auto ? "取り出し忘れ！" : v.text}\n${Clock.fmtSigned(it.error)}`;
         p.result.style.fill = VERDICT_COLOR[v.type];
+        fitWidth(p.result, p.sw - 6);
         takeOutFx(p, it, v);
       }
       // お皿へ飛んでいく途中: 山なりに動きながら、お皿の大きさに縮む。着いたらお皿のハンバーガーに加える
@@ -1355,7 +1437,7 @@ const Draw = (() => {
       y = Math.max(cy + ch, sub.y + sub.height) + gap + (labelLeft ? 0 : 6);
     }
 
-    const back = button("タイトルへ [Esc]", 200, 46, { size: 16 });
+    const back = button(touch ? "タイトルへ" : "タイトルへ [Esc]", 200, 46, { size: 16 });
     back.position.set(W / 2, y + 10 + 23);
     root.addChild(back);
 
@@ -1385,7 +1467,8 @@ const Draw = (() => {
   const showResult = (round, sum, best, isNewBest, zukanNew, at = -1e9) => {
     const root = clearScene();
     const { width: W, height: H } = app.screen;
-    const wide = W >= 900;
+    // 広い画面と、スマホを横に持ったときは左右2列。縦長の画面は上から順に
+    const wide = W >= 900 || (W >= 640 && W > H * 1.3);
     const colW = wide ? W / 2 : W;
 
     const signBottom = drawShop(root, W, H, { sign: "small" });
@@ -1516,9 +1599,10 @@ const Draw = (() => {
     y += notes.height + 22;
 
     const bw2 = Math.min(190, (W - 60) / 2);
-    const retry = button("もう一度 [Enter]", bw2, 50, { primary: true, size: bw2 < 180 ? 15 : 17 });
-    const back = button("レベル選択 [Esc]", bw2, 50, { size: bw2 < 180 ? 15 : 17 });
-    const btnY = wide ? Math.min(H - 40, Math.max(y + 25, H * 0.8)) : y + 25;
+    const retry = button(touch ? "もう一度" : "もう一度 [Enter]", bw2, 50, { primary: true, size: bw2 < 180 ? 15 : 17 });
+    const back = button(touch ? "レベル選択" : "レベル選択 [Esc]", bw2, 50, { size: bw2 < 180 ? 15 : 17 });
+    // 広い画面では下のほうにそろえる。ただしグラフや説明文の上には重ねない（入りきらなければ、あとで全体を縮める）
+    const btnY = wide ? Math.max(y + 25, Math.min(H - 40, H * 0.8)) : y + 25;
     retry.position.set(x0 + bw2 / 2, btnY);
     back.position.set(x0 + bw2 * 1.5 + 20, btnY);
     root.addChild(retry, back);
@@ -1700,5 +1784,5 @@ const Draw = (() => {
     anims[anims.length - 1](fxNow);
   };
 
-  return { init, tick, showTitle, showKitchen, updateKitchen, showResult, showZukan, resultTimeline };
+  return { init, tick, bgmLabel, showTitle, showKitchen, updateKitchen, showResult, showZukan, resultTimeline };
 })();

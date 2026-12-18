@@ -5,11 +5,14 @@ body {
   height: 100%;
   overflow: hidden;
   background: #1b1512;
+  overscroll-behavior: none; /* スマホで引っぱっても、ページの再読みこみやはね返りをしない */
+  -webkit-text-size-adjust: 100%; /* 横向きにしても文字を勝手に大きくしない */
 }
 
 #app {
   width: 100%;
   height: 100%;
+  height: 100dvh; /* スマホのアドレスバーの出し入れに合わせた高さ */
 }
 
 #app canvas {
@@ -17,4 +20,6 @@ body {
   touch-action: manipulation; /* スマホで連打してもズームしない */
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none; /* 長押しで画像の保存メニューを出さない */
+  -webkit-tap-highlight-color: transparent; /* タップしたときの灰色の四角を出さない */
 }
