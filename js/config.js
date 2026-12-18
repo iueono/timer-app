@@ -10,8 +10,8 @@ const CONFIG = {
 
   // レベルごとのレシピ
   //   target: ちょうどよい焼き時間 [ミリ秒]
-  //   lid:    焼き始めの合図から、その食材のフタが閉まるまで [ミリ秒]（書かなければ 0 = 合図と同時）
-  //           フタが閉まった瞬間から、その食材の焼き時間を数える
+  //   drop:   焼き始めの合図から、その食材をフライパンに入れるまで [ミリ秒]（書かなければ 0 = 合図と同時）
+  //           フライパンに入れた瞬間から、その食材の焼き時間を数える
   LEVELS: [
     { id: 1, name: "練習", note: "まずは1つだけ", items: [{ key: "patty", target: 5000 }] },
     { id: 2, name: "2品同時", note: "短い時間と長い時間", items: [{ key: "bun", target: 3000 }, { key: "patty", target: 8000 }] },
@@ -24,14 +24,14 @@ const CONFIG = {
       items: [{ key: "bun", target: 4000 }, { key: "cheese", target: 6000 }, { key: "bacon", target: 7000 }, { key: "patty", target: 9000 }],
     },
     {
-      // エクストラ：フタを閉める時刻も4品でばらばら。取り出す順番は、フタを閉めた順とも焼き時間の順とも違う
+      // エクストラ：フライパンに入れる時刻も4品でばらばら。取り出す順番は、入れた順とも焼き時間の順とも違う
       //   パティ 0秒+9秒=9秒、ベーコン 1秒+6秒=7秒、チーズ 2秒+4秒=6秒、バンズ 3秒+5秒=8秒
-      id: 5, name: "エクストラ", note: "フタの時間もばらばら", extra: true,
+      id: 5, name: "エクストラ", note: "入れる時間もばらばら", extra: true,
       items: [
-        { key: "patty", target: 9000, lid: 0 },
-        { key: "bacon", target: 6000, lid: 1000 },
-        { key: "cheese", target: 4000, lid: 2000 },
-        { key: "bun", target: 5000, lid: 3000 },
+        { key: "patty", target: 9000, drop: 0 },
+        { key: "bacon", target: 6000, drop: 1000 },
+        { key: "cheese", target: 4000, drop: 2000 },
+        { key: "bun", target: 5000, drop: 3000 },
       ],
     },
   ],
@@ -41,6 +41,8 @@ const CONFIG = {
 
   // カウントダウンの長さ（スタートを押してから焼き始めるまで）
   COUNTDOWN_MS: 3000,
+  // 食材がフライパンに落ちるまでの動きの長さ。落ち終わった瞬間がその食材の焼き始め
+  DROP_FALL_MS: 250,
   // 焼き始めてから経過時間を見せる長さ。そのあとは頭の中で数える
   SHOW_ELAPSED_MS: 1000,
   // 目標より この時間 遅れても取り出さないと、自動で焦げて終わる
@@ -70,7 +72,6 @@ const CONFIG = {
     stove: 0x3a3a40,
     pan: 0x1c1c20,
     panRim: 0x55555e,
-    lid: 0xc9ced8,
     text: 0xfff6e8,
     sub: 0xbfae9c,
     accent: 0xffb14a,
@@ -85,7 +86,7 @@ const CONFIG = {
   // 音（周波数 Hz）
   BEEP_COUNT_HZ: 660,
   BEEP_START_HZ: 990,
-  BEEP_LID_HZ: 880, // エクストラで、あとからフタが閉まるとき
+  BEEP_DROP_HZ: 880, // エクストラで、あとから食材をフライパンに入れるとき
   POP_HZ: 520,
 
   // ベストスコアの保存先（localStorage のキー）
