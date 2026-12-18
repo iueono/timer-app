@@ -31,6 +31,10 @@ const Draw = (() => {
     patty: { raw: 0xd0606a, ok: 0x6e3b22, burnt: 0x1a120e },
     cheese: { raw: 0xffe27a, ok: 0xffc23a, burnt: 0xc9771e },
     bacon: { raw: 0xf0a0a0, ok: 0xb9512e, burnt: 0x2a1610 },
+    wagyu: { raw: 0xd4505c, ok: 0x7a3c24, burnt: 0x1c120e },
+    egg: { raw: 0xd9dfe2, ok: 0xfffdf4, burnt: 0x9a6a34 }, // 白身（生は透きとおった灰色）
+    yolk: { raw: 0xffa600, ok: 0xffc23a, burnt: 0xc48a2a },
+    pineapple: { raw: 0xfff07a, ok: 0xf2b43c, burnt: 0x5a3a14 },
   };
   const VERDICT_COLOR = { perfect: C.perfect, early: C.early, late: C.late };
 
@@ -154,14 +158,66 @@ const Draw = (() => {
     return th * 2.4;
   };
 
+  // ---- スペシャルバーガーの具材 ----
+  // 和牛パティ：ふつうのパティより厚く、白いサシ（脂）が入っている。焼けるほどサシは溶けて見えなくなる
+  const drawWagyu = (g, x, y, w, d) => {
+    const pw = w * 1.04;
+    const h = w * 0.21;
+    g.roundRect(x - pw / 2, y - h, pw, h, h * 0.4).fill(cookColor(PALETTE.wagyu, d));
+    const marble = Math.max(0, 0.6 - Math.max(0, d + 0.4) * 0.5);
+    const specks = [[-0.38, 0.3], [-0.22, 0.65], [-0.05, 0.4], [0.12, 0.7], [0.27, 0.35], [0.4, 0.6], [-0.3, 0.5], [0.05, 0.22]];
+    for (const [sx, sy] of specks) g.ellipse(x + sx * pw, y - sy * h, w * 0.045, w * 0.012).fill({ color: 0xfff1ea, alpha: marble });
+    if (d > -0.5) {
+      for (let i = -2; i <= 2; i++) {
+        const gx = x + i * pw * 0.17;
+        g.moveTo(gx - w * 0.04, y - h * 0.15).lineTo(gx + w * 0.04, y - h * 0.85).stroke({ width: Math.max(1, w * 0.014), color: 0x000000, alpha: 0.35 });
+      }
+    }
+    return h;
+  };
+  // 目玉焼き：平たい白身と、まるい黄身
+  const drawEgg = (g, x, y, w, d) => {
+    const h = w * 0.07;
+    g.ellipse(x, y - h / 2, w * 0.54, h * 0.6).fill(cookColor(PALETTE.egg, d));
+    if (d > 0.3) g.ellipse(x, y - h / 2, w * 0.54, h * 0.6).stroke({ width: Math.max(1, w * 0.02), color: 0x7a4a1c, alpha: Math.min(1, d) });
+    g.ellipse(x - w * 0.06, y - h * 0.9, w * 0.15, w * 0.07).fill(cookColor(PALETTE.yolk, d));
+    g.ellipse(x - w * 0.1, y - h * 1.2, w * 0.04, w * 0.015).fill({ color: 0xffffff, alpha: d < 0.5 ? 0.6 : 0.2 }); // つや
+    return h + w * 0.05;
+  };
+  // 焼きパイナップル：輪切り。焼けると網の焼き目がつく
+  const drawPineapple = (g, x, y, w, d) => {
+    const pw = w * 0.92;
+    const h = w * 0.07;
+    g.roundRect(x - pw / 2, y - h, pw, h, h * 0.4).fill(cookColor(PALETTE.pineapple, d));
+    g.rect(x - pw * 0.12, y - h, pw * 0.24, h).fill({ color: 0xfff6c8, alpha: 0.5 }); // 芯の部分
+    if (d > -0.5) {
+      for (let i = -3; i <= 3; i++) {
+        const gx = x + i * pw * 0.13;
+        g.moveTo(gx - w * 0.025, y - h * 0.1).lineTo(gx + w * 0.025, y - h * 0.9).stroke({ width: Math.max(1, w * 0.012), color: 0x5a2a08, alpha: 0.45 });
+      }
+    }
+    return h;
+  };
+
+  // 具材を、ハンバーガーの下から上への順で描く（バンズは別）
+  const FILLINGS = ["patty", "wagyu", "cheese", "egg", "pineapple", "bacon"];
+  const drawFilling = (g, key, x, y, w, d) => {
+    if (key === "patty") return drawPatty(g, x, y, w, d);
+    if (key === "wagyu") return drawWagyu(g, x, y, w, d);
+    if (key === "cheese") return drawCheese(g, x, y, w, d);
+    if (key === "egg") return drawEgg(g, x, y, w, d);
+    if (key === "pineapple") return drawPineapple(g, x, y, w, d);
+    if (key === "bacon") return drawBacon(g, x, y, w, d);
+    return 0;
+  };
+
   // 1つの食材を描く（フライパンの上で使う）
   const drawIngredient = (g, key, x, y, w, d) => {
     if (key === "bun") {
       const hb = drawBunBottom(g, x, y, w, d);
       drawBunTop(g, x, y - hb - w * 0.04, w, d);
-    } else if (key === "patty") drawPatty(g, x, y, w, d);
-    else if (key === "cheese") drawCheese(g, x, y - w * 0.05, w, d);
-    else if (key === "bacon") drawBacon(g, x, y, w, d);
+    } else if (key === "cheese") drawCheese(g, x, y - w * 0.05, w, d);
+    else drawFilling(g, key, x, y, w, d);
   };
 
   // ハンバーガーを積み上げて描く（結果画面）。items は summary の items
@@ -176,13 +232,9 @@ const Draw = (() => {
     let top = y - w * 0.04;
     const bun = get("bun");
     if (bun) top -= drawBunBottom(g, x, top, w, Clock.doneness(bun.error));
-    for (const key of ["patty", "cheese", "bacon"]) {
+    for (const key of FILLINGS) {
       const it = get(key);
-      if (!it) continue;
-      const d = Clock.doneness(it.error);
-      if (key === "patty") top -= drawPatty(g, x, top, w, d);
-      if (key === "cheese") top -= drawCheese(g, x, top, w, d);
-      if (key === "bacon") top -= drawBacon(g, x, top, w, d);
+      if (it) top -= drawFilling(g, key, x, top, w, Clock.doneness(it.error));
     }
     if (bun) drawBunTop(g, x, top - w * 0.01, w, Clock.doneness(bun.error));
   };
@@ -752,7 +804,9 @@ const Draw = (() => {
 
     // 横軸は焼き始めの合図からの時間。各食材の線は、フライパンに入れた時刻（drop）から始まる
     const maxT = Math.max(...sum.items.map((it) => it.drop + Math.max(it.target, it.target + it.error))) + 1000;
-    const labelW = 110;
+    // 左の名前の欄は、いちばん長い名前（「焼きパイナップル 4秒」など）が入る幅にする
+    const names = sum.items.map((it) => text(`${it.name}  ${Clock.fmtTarget(it.target)}`, 15, C.text, { bold: true, anchor: [0, 0.5] }));
+    const labelW = Math.max(110, ...names.map((t) => t.width + 14));
     const sx = (ms) => x0 + labelW + ((cw - labelW) * ms) / maxT;
     const chart = new PIXI.Graphics();
     root.addChild(chart);
@@ -774,7 +828,7 @@ const Draw = (() => {
 
     sum.items.forEach((it, i) => {
       const ry = y + i * rowH + 22;
-      const name = text(`${it.name}  ${Clock.fmtTarget(it.target)}`, 15, C.text, { bold: true, anchor: [0, 0.5] });
+      const name = names[i];
       name.position.set(x0, ry - 7);
       const pts = text(`${it.score}点`, 12, C.sub, { anchor: [0, 0.5] });
       pts.position.set(x0, ry + 11);

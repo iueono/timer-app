@@ -95,10 +95,10 @@ const level5 = CONFIG.LEVELS.find((lv) => lv.extra);
 
 test("エクストラ: ズレはフライパンに入れた時刻から数える", () => {
   const r = Clock.newRound(level5, 1000);
-  const bacon = r.items.findIndex((it) => it.key === "bacon"); // 1秒後に入れる、6秒
-  Clock.remove(r, bacon, 1000 + 1000 + 6000 + 200);
-  assert.equal(r.items[bacon].error, 200);
-  assert.equal(Clock.itemStart(r, r.items[bacon]), 2000);
+  const egg = r.items.findIndex((it) => it.key === "egg"); // 1秒後に入れる、6秒
+  Clock.remove(r, egg, 1000 + 1000 + 6000 + 200);
+  assert.equal(r.items[egg].error, 200);
+  assert.equal(Clock.itemStart(r, r.items[egg]), 2000);
 });
 
 test("エクストラ: フライパンに入れる前は取り出せない", () => {
@@ -110,11 +110,18 @@ test("エクストラ: フライパンに入れる前は取り出せない", () 
 
 test("エクストラ: 取り出し忘れは、その食材を入れた時刻 + 目標 + AUTO_BURN_MS で焦げる", () => {
   const r = Clock.newRound(level5, 0);
-  // いちばん早く焦げるのはチーズ（2秒後に入れる + 4秒）
+  // いちばん早く焦げるのは焼きパイナップル（2秒後に入れる + 4秒）
   assert.equal(Clock.autoBurn(r, 2000 + 4000 + CONFIG.AUTO_BURN_MS - 1).length, 0);
   const burned = Clock.autoBurn(r, 2000 + 4000 + CONFIG.AUTO_BURN_MS);
-  assert.deepEqual(burned.map((it) => it.key), ["cheese"]);
+  assert.deepEqual(burned.map((it) => it.key), ["pineapple"]);
   assert.equal(burned[0].error, CONFIG.AUTO_BURN_MS);
+});
+
+test("エクストラ: 特別な具材は、どれも名前と感想の文がある", () => {
+  for (const it of level5.items) {
+    assert.ok(CONFIG.INGREDIENTS[it.key].name);
+    for (const kind of ["praise", "early", "late"]) assert.ok(CONFIG.REVIEW[kind][it.key], `${kind}.${it.key}`);
+  }
 });
 
 test("エクストラ: 4品とも、フライパンに入れる時刻がちがう", () => {
