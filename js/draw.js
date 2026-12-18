@@ -271,27 +271,44 @@ const Draw = (() => {
       const food = new PIXI.Graphics();
       drawIngredient(food, it.key, 0, pw * 0.06, pw * 0.5, -1);
       const steam = new PIXI.Graphics();
+      // フライパンのまわりの枠。いま数えている食材だけ光らせる（状態は updateKitchen で切りかえる）
+      const frame = new PIXI.Graphics();
+      // 数え始めた瞬間に広がる輪と「数え始め！」の文字
+      const ring = new PIXI.Graphics();
+      const burst = text("数え始め！", Math.max(15, pw * 0.13), C.accent, { bold: true, anchor: [0.5, 0.5] });
+      burst.y = -pw * 0.45;
+      burst.alpha = 0;
+
+      // フライパンの下：食材名と目標時間 → 押すキー → いまやること
       const label = text(`${it.name}  ${Clock.fmtTarget(it.target)}`, Math.max(14, pw * 0.11), C.text, { bold: true, anchor: [0.5, 0] });
       label.y = pw * 0.3;
-      const key = text(`[${CONFIG.KEYS[i].toUpperCase()}] で取り出す`, Math.max(11, pw * 0.07), C.sub, { anchor: [0.5, 0] });
-      key.y = label.y + label.height + 4;
-      const parts = [pan, food, steam, label, key];
+      const kc = Math.max(26, pw * 0.17); // キーの大きさ
+      const cap = new PIXI.Container();
+      const capBg = new PIXI.Graphics();
+      const capText = text(CONFIG.KEYS[i].toUpperCase(), kc * 0.55, C.text, { bold: true, anchor: [0.5, 0.5], mono: true });
+      cap.addChild(capBg, capText);
+      cap.y = label.y + label.height + 6 + kc / 2;
+      const status = text("", Math.max(12, pw * 0.075), C.sub, { anchor: [0.5, 0], align: "center", wrap: pw * 1.25 });
+      status.y = cap.y + kc / 2 + 6;
+      const parts = [frame, ring, pan, food, steam, label, cap, status];
+      let bottom = status.y + status.style.fontSize * 1.4;
       if (round.level.extra) {
         // 狭い画面では短く書く
         const s = it.drop / 1000;
         const note = pw >= 120 ? (it.drop ? `合図の${s}秒後に入れる` : "合図と同時に入れる") : `入れる +${s}秒`;
         const dropNote = text(note, Math.max(11, pw * 0.07), C.accent, { anchor: [0.5, 0] });
-        dropNote.y = key.y + key.height + 2;
+        dropNote.y = bottom + 2;
         parts.push(dropNote);
+        bottom = dropNote.y + dropNote.height;
       }
       const result = text("", Math.max(13, pw * 0.09), C.text, { bold: true, anchor: [0.5, 1], align: "center" });
       result.y = -pw * 0.62;
-      box.addChild(...parts, result);
+      box.addChild(...parts, burst, result);
       box.eventMode = "static";
       box.cursor = "pointer";
-      box.hitArea = new PIXI.Rectangle(-pw * 0.55, -pw * 0.75, pw * 1.3, pw * 1.3);
+      box.hitArea = new PIXI.Rectangle(-pw * 0.6, -pw * 0.75, pw * 1.4, bottom + pw * 0.75);
       root.addChild(box);
-      return { box, food, steam, result, item: it, revealed: false, w: pw };
+      return { box, food, steam, frame, ring, burst, capBg, capText, kc, status, result, item: it, state: null, revealed: false, w: pw };
     });
 
     K = { round, big, msg, pans };
@@ -308,16 +325,18 @@ const Draw = (() => {
     if (phase === "countdown") {
       K.big.text = String(Math.ceil(-el / 1000));
       K.msg.text = round.level.extra
-        ? "フライパンに入った瞬間から、それぞれの時間を数えよう"
-        : "フライパンに入れたら焼き始め。それぞれの時間を数えよう";
+        ? "食材がフライパンに入った瞬間から数え始め。入る時刻はばらばら！\n目標の時間がたったと思ったら、そのキーを押して取り出す"
+        : "食材がフライパンに入った瞬間から数え始め\n目標の時間がたったと思ったら、そのキーを押して取り出す";
     } else if (phase === "cooking") {
+      const waiting = round.items.some((it) => it.removedAt === null && Clock.itemElapsed(round, it, now) < 0);
       if (el < CONFIG.SHOW_ELAPSED_MS) {
         K.big.text = (el / 1000).toFixed(2);
-        K.msg.text = "焼き始め！";
+        K.msg.text = "数え始め！";
       } else {
         K.big.text = "?.??";
-        const waiting = round.items.some((it) => Clock.itemElapsed(round, it, now) < 0);
-        K.msg.text = waiting ? "フライパンに入る瞬間を見のがさないで！" : "ここからは頭の中で数えて！";
+        K.msg.text = waiting
+          ? "光っているフライパンは数え中。まだのものは、入る瞬間を見のがさないで！"
+          : "タイマーは消えました。頭の中で数えて、時間がたったと思ったらキーを押す！";
       }
     } else {
       K.big.text = "完成！";
@@ -333,6 +352,41 @@ const Draw = (() => {
       const fall = Math.min(1, Math.max(0, 1 + ie / CONFIG.DROP_FALL_MS)); // 0: 上で待つ … 1: フライパンの中
       p.food.y = -(1 - fall * fall) * w * 0.55;
       p.food.alpha = fall > 0 || it.removedAt !== null ? 1 : 0.4;
+
+      // フライパンごとの状態: wait（まだ入っていない）→ count（数えている）→ done（取り出した）
+      const state = it.removedAt !== null ? "done" : ie >= 0 ? "count" : "wait";
+      if (state !== p.state) {
+        p.state = state;
+        const key = CONFIG.KEYS[it.index].toUpperCase();
+        const frameColor = state === "count" ? C.accent : state === "done" ? VERDICT_COLOR[Clock.verdict(it.error).type] : 0xffffff;
+        p.frame.clear().roundRect(-w * 0.58, -w * 0.32, w * 1.16, w * 0.6, w * 0.1)
+          .stroke({ width: state === "count" ? 3 : 2, color: frameColor, alpha: state === "wait" ? 0.15 : 0.9 });
+        if (state === "count") p.frame.fill({ color: C.accent, alpha: 0.08 });
+        // キーの形。数えている間は、押すキーだとわかるように明るくする
+        p.capBg.clear().roundRect(-p.kc / 2, -p.kc / 2, p.kc, p.kc, p.kc * 0.2)
+          .fill(state === "count" ? C.accent : 0x2a2a2e)
+          .stroke({ width: 2, color: state === "count" ? 0xffd08a : 0x55555e });
+        p.capText.style.fill = state === "count" ? 0x2a1a0c : state === "done" ? C.sub : C.text;
+        p.status.text = state === "wait" ? "まだ数えない"
+          : state === "count" ? (w >= 170 ? `${Clock.fmtTarget(it.target)}たったと思ったら ${key} を押す` : `${Clock.fmtTarget(it.target)}たったら ${key}`)
+          : "取り出した";
+        p.status.style.fill = state === "count" ? C.text : C.sub;
+      }
+
+      // 数え始めた瞬間の合図（フライパンから輪が広がり、「数え始め！」が出て消える）
+      const sinceStart = it.removedAt === null ? ie : -1;
+      p.ring.clear();
+      if (sinceStart >= 0 && sinceStart < 500) {
+        const k = sinceStart / 500;
+        p.ring.ellipse(0, 0, w * 0.5 * (1 + 0.35 * k), w * 0.2 * (1 + 0.35 * k))
+          .stroke({ width: 4, color: C.accent, alpha: 1 - k });
+      }
+      if (sinceStart >= 0 && sinceStart < 1000) {
+        p.burst.alpha = sinceStart < 600 ? 1 : 1 - (sinceStart - 600) / 400;
+        p.burst.scale.set(0.6 + 0.4 * Math.min(1, sinceStart / 150));
+      } else {
+        p.burst.alpha = 0;
+      }
 
       // 湯気（焼いている間だけ。焼き加減のヒントにならないよう、どの食材も同じ動き）
       p.steam.clear();
