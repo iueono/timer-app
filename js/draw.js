@@ -38,7 +38,7 @@ const Draw = (() => {
     const t = new PIXI.Text({
       text: str,
       style: {
-        fontFamily: opts.mono ? CONFIG.FONT_MONO : CONFIG.FONT,
+        fontFamily: opts.mono ? CONFIG.FONT_MONO : opts.pop ? CONFIG.FONT_POP : CONFIG.FONT,
         fontSize: size,
         fill: color,
         fontWeight: opts.bold ? "700" : "400",
@@ -47,6 +47,7 @@ const Draw = (() => {
         wordWrapWidth: opts.wrap || 0,
         breakWords: true,
         lineHeight: opts.lineHeight,
+        letterSpacing: opts.letterSpacing || 0,
       },
     });
     if (opts.anchor) t.anchor.set(...opts.anchor);
@@ -59,14 +60,14 @@ const Draw = (() => {
     const bg = new PIXI.Graphics();
     const paint = (hover) => {
       bg.clear().roundRect(-w / 2, -h / 2, w, h, 14)
-        .fill({ color: opts.primary ? C.accent : 0x3b2f28, alpha: hover ? 1 : 0.92 })
-        .stroke({ width: 2, color: opts.primary ? 0xffd08a : opts.extra ? C.late : 0x5a4a40 });
+        .fill({ color: opts.primary ? C.mustard : 0x3a1d19, alpha: hover ? 1 : 0.94 })
+        .stroke({ width: opts.extra ? 3 : 2, color: opts.primary ? 0xffe08a : opts.extra ? C.ketchup : 0x6a3a30 });
     };
     paint(false);
-    const t = text(label, opts.size || 20, opts.primary ? 0x2a1a0c : C.text, { bold: true, anchor: [0.5, 0.5] });
+    const t = text(label, opts.size || 20, opts.primary ? 0x3a1408 : C.text, { bold: true, anchor: [0.5, 0.5] });
     if (opts.sub) {
       t.y = -h * 0.3;
-      const s = text(opts.sub, 13, opts.primary ? 0x4a3018 : C.sub, { anchor: [0.5, 0.5], align: "center", wrap: w - 20, lineHeight: 18 });
+      const s = text(opts.sub, 13, opts.primary ? 0x5a2a10 : C.sub, { anchor: [0.5, 0.5], align: "center", wrap: w - 20, lineHeight: 18 });
       s.y = h * 0.14;
       b.addChild(bg, t, s);
     } else {
@@ -164,12 +165,15 @@ const Draw = (() => {
   };
 
   // ハンバーガーを積み上げて描く（結果画面）。items は summary の items
+  // (x, y) はトレーの上面の中心。トレーは y から下へ幅の約0.11倍の厚み
   const drawBurger = (g, x, y, w, items) => {
     const get = (key) => items.find((it) => it.key === key);
-    // お皿
-    g.ellipse(x, y + w * 0.04, w * 0.85, w * 0.12).fill(0xf2efe8);
-    g.ellipse(x, y + w * 0.02, w * 0.62, w * 0.07).fill(0xe2ded5);
-    let top = y;
+    // ハンバーガー屋さんの赤いトレーと、チェック柄の敷き紙
+    g.roundRect(x - w * 0.95, y - w * 0.02, w * 1.9, w * 0.13, w * 0.05).fill(C.tray);
+    g.roundRect(x - w * 0.95, y - w * 0.02, w * 1.9, w * 0.035, w * 0.02).fill({ color: 0xffffff, alpha: 0.2 });
+    g.rect(x - w * 0.62, y - w * 0.05, w * 1.24, w * 0.06).fill(C.paper);
+    for (let i = -5; i <= 5; i++) g.rect(x + i * w * 0.11 - w * 0.02, y - w * 0.05, w * 0.04, w * 0.06).fill({ color: C.ketchup, alpha: 0.3 });
+    let top = y - w * 0.04;
     const bun = get("bun");
     if (bun) top -= drawBunBottom(g, x, top, w, Clock.doneness(bun.error));
     for (const key of ["patty", "cheese", "bacon"]) {
@@ -190,6 +194,171 @@ const Draw = (() => {
     g.ellipse(0, 0, w * 0.45, w * 0.16).fill(C.pan);
   };
 
+  // ---- お店の背景（タイルの壁・日よけ・看板・カウンター） ----
+  const awningH = (H) => Math.max(30, Math.min(52, H * 0.06));
+  // opts.sign: 看板の大きさ（"big" はタイトル画面、"small" はほかの画面）
+  // opts.counterTop: カウンターの上端の y（書かなければカウンターは描かない）
+  // 戻り値: 看板（なければ日よけ）の下端の y
+  const drawShop = (root, W, H, opts = {}) => {
+    // タイルの壁（レンガ積みのように、段ごとに半分ずらす）。
+    // タイルは数が多いので、頂点の少ない四角で、ほかとは別の Graphics に描く（1つに詰めこむと描ききれなくなる）
+    const wall = new PIXI.Graphics();
+    wall.rect(0, 0, W, H).fill(C.bg);
+    const tw = 46;
+    const th = 23;
+    const wallBottom = opts.counterTop !== undefined ? opts.counterTop : H;
+    for (let r = 0; r * th < wallBottom; r++) {
+      for (let x = r % 2 ? -tw / 2 : 0; x < W; x += tw) wall.rect(x + 1.5, r * th + 1.5, tw - 3, th - 3);
+    }
+    wall.fill(C.tile);
+    root.addChild(wall);
+    const g = new PIXI.Graphics();
+    // 木のカウンター
+    if (opts.counterTop !== undefined) {
+      const ct = opts.counterTop;
+      g.rect(0, ct, W, H - ct).fill(C.wood);
+      for (let x = 30; x < W; x += 60) g.rect(x, ct + 12, 2, H - ct - 12).fill({ color: 0x000000, alpha: 0.15 }); // 板の継ぎ目
+      g.rect(0, ct, W, 10).fill(C.woodTop);
+      g.rect(0, ct + 10, W, 3).fill({ color: 0x000000, alpha: 0.25 });
+    }
+    // 日よけ（赤とクリームのストライプ。下のふちは波形）
+    const ah = awningH(H);
+    const sw = Math.max(36, Math.min(60, W / 14));
+    g.rect(0, ah, W, 10).fill({ color: 0x000000, alpha: 0.25 }); // 日よけの影
+    for (let i = 0; i * sw < W; i++) {
+      const col = i % 2 ? C.cream : C.ketchup;
+      g.rect(i * sw, 0, sw, ah).fill(col);
+      g.ellipse(i * sw + sw / 2, ah, sw / 2, ah * 0.28).fill(col);
+    }
+    root.addChild(g);
+    if (!opts.sign) return ah * 1.28;
+
+    // 看板（クリームの板に赤い字。日よけにかけてつるす）
+    const big = opts.sign === "big";
+    const name = text(CONFIG.SHOP_NAME, big ? (W < 720 ? 30 : 46) : 18, C.ketchup, { pop: true, anchor: [0.5, 0] });
+    const sub = text(CONFIG.SHOP_SUB, big ? 13 : 10, C.ink, { bold: true, anchor: [0.5, 0], letterSpacing: big ? 6 : 4 });
+    const padX = big ? 28 : 16;
+    const padY = big ? 12 : 6;
+    const bw = Math.max(name.width, sub.width) + padX * 2;
+    const bh = sub.height + name.height + padY * 2;
+    const top = ah * 0.45;
+    const board = new PIXI.Graphics();
+    board.roundRect(W / 2 - bw / 2 + 4, top + 5, bw, bh, 12).fill({ color: 0x000000, alpha: 0.3 });
+    board.roundRect(W / 2 - bw / 2, top, bw, bh, 12).fill(C.cream).stroke({ width: big ? 5 : 3, color: C.ketchup });
+    board.roundRect(W / 2 - bw / 2 + 6, top + 6, bw - 12, bh - 12, 8).stroke({ width: 1.5, color: C.mustard });
+    sub.position.set(W / 2, top + padY);
+    name.position.set(W / 2, sub.y + sub.height);
+    root.addChild(board, sub, name);
+    return top + bh;
+  };
+
+  // 注文番号（ラウンドごとに1つ。描き直しても同じ番号を使う）
+  let orderCount = 0;
+  const orderNos = new WeakMap();
+  const orderNo = (round) => {
+    if (!orderNos.has(round)) orderNos.set(round, ++orderCount);
+    return `#${String(orderNos.get(round)).padStart(3, "0")}`;
+  };
+
+  // 点線（紙の上の区切り）
+  const dashLine = (g, x1, x2, y) => {
+    for (let x = x1; x < x2; x += 10) g.moveTo(x, y).lineTo(Math.min(x + 6, x2), y);
+    g.stroke({ width: 1.5, color: C.ink, alpha: 0.4 });
+  };
+
+  // 注文票（キッチンのレールに留めた紙）。(x, y) は左上、w は幅
+  const drawTicket = (root, x, y, w, round) => {
+    const c = new PIXI.Container();
+    const g = new PIXI.Graphics();
+    c.addChild(g);
+    let cy = 14;
+    const head = text(`ご注文 ${orderNo(round)}`, 12, C.ink, { mono: true });
+    head.position.set(14, cy);
+    cy += head.height + 2;
+    const menu = text(round.level.menu, 17, C.ketchup, { bold: true, wrap: w - 28 });
+    menu.position.set(14, cy);
+    cy += menu.height + 6;
+    c.addChild(head, menu);
+    const dashes = [cy];
+    cy += 8;
+    for (const it of round.items) {
+      const name = text(it.name, 14, C.ink, { bold: true });
+      const sec = text(Clock.fmtTarget(it.target), 14, C.ink, { bold: true, anchor: [1, 0] });
+      name.position.set(14, cy);
+      sec.position.set(w - 14, cy);
+      c.addChild(name, sec);
+      cy += name.height + 3;
+    }
+    dashes.push(cy + 3);
+    cy += 10;
+    const lv = text(`Lv.${round.level.id} ${round.level.name}`, 11, C.ink);
+    lv.alpha = 0.7;
+    lv.position.set(14, cy);
+    c.addChild(lv);
+    cy += lv.height + 12;
+    g.rect(4, 5, w, cy).fill({ color: 0x000000, alpha: 0.3 }); // 影
+    g.rect(0, 0, w, cy).fill(C.paper);
+    for (const dy of dashes) dashLine(g, 14, w - 14, dy);
+    g.roundRect(w / 2 - 18, -6, 36, 14, 3).fill(0x8a8f99); // 留め具
+    c.position.set(x, y);
+    c.rotation = -0.03;
+    root.addChild(c);
+    return y + cy;
+  };
+
+  // 1行だけの注文票（狭い画面用）。(cx, y) は上の中心
+  const drawTicketStrip = (root, cx, y, round) => {
+    const t = text(`ご注文 ${orderNo(round)}　${round.level.menu}（Lv.${round.level.id}）`, 13, C.ink, { bold: true, anchor: [0.5, 0] });
+    const g = new PIXI.Graphics();
+    g.rect(cx - t.width / 2 - 12, y, t.width + 24, t.height + 8).fill(C.paper);
+    t.position.set(cx, y + 4);
+    root.addChild(g, t);
+    return y + t.height + 8;
+  };
+
+  // レシート（結果画面）。(cx, top) は上の中心、w は幅。戻り値は下端の y
+  const drawReceipt = (root, cx, top, w, round, sum, best, isNewBest) => {
+    const c = new PIXI.Container();
+    const g = new PIXI.Graphics();
+    c.addChild(g);
+    let y = 16;
+    const dashes = [];
+    const add = (t, gap) => {
+      t.anchor.set(0.5, 0);
+      t.position.set(0, y);
+      c.addChild(t);
+      y += t.height + gap;
+    };
+    const narrow = w < 260;
+    add(text(CONFIG.SHOP_NAME, narrow ? 14 : 16, C.ink, { pop: true }), 2);
+    add(text(`ご注文 ${orderNo(round)}　${round.level.menu}`, 12, C.ink, { align: "center", wrap: w - 28 }), 6);
+    dashes.push(y);
+    y += 10;
+    add(text("称号", 11, C.ink), 0);
+    add(text(sum.rank.title, narrow ? 22 : 30, C.ketchup, { pop: true, align: "center", wrap: w - 20 }), 4);
+    add(text(`平均 ${Math.round(sum.avg)} 点`, narrow ? 17 : 20, C.ink, { bold: true }), 2);
+    add(text(isNewBest ? "ベスト更新！" : `ベスト ${best} 点`, 13, isNewBest ? C.ketchup : C.ink, { bold: isNewBest }), 6);
+    add(text(sum.rank.comment, 12, C.ink, { align: "center", wrap: w - 28 }), 6);
+    dashes.push(y);
+    y += 10;
+    add(text(narrow ? "またのご来店を！" : "ありがとうございました\nまたのご来店をお待ちしております", 11, C.ink, { align: "center", wrap: w - 20, lineHeight: 16 }), 12);
+    // 紙（下のふちはギザギザに切り取った形）
+    const h = y;
+    const paper = (dx, dy) => {
+      g.moveTo(-w / 2 + dx, dy).lineTo(w / 2 + dx, dy).lineTo(w / 2 + dx, h + dy);
+      for (let i = 0, x = w / 2; x > -w / 2; i++, x -= 8) g.lineTo(Math.max(-w / 2, x - 8) + dx, h + dy + (i % 2 ? 0 : 6));
+      g.closePath();
+    };
+    paper(4, 5);
+    g.fill({ color: 0x000000, alpha: 0.3 });
+    paper(0, 0);
+    g.fill(C.paper);
+    for (const dy of dashes) dashLine(g, -w / 2 + 14, w / 2 - 14, dy);
+    c.position.set(cx, top);
+    root.addChild(c);
+    return top + h + 8;
+  };
+
   // ---- タイトル画面 ----
   // 戻り値: レベルごとのボタン
   const showTitle = (best) => {
@@ -197,8 +366,8 @@ const Draw = (() => {
     const { width: W, height: H } = app.screen;
     const compact = W < 720;
 
-    const title = text("同時調理キッチン", compact ? 34 : 52, C.text, { bold: true, anchor: [0.5, 0] });
-    title.position.set(W / 2, H * 0.07);
+    // お店の外観（日よけと看板）。看板の文字がタイトル
+    const signBottom = drawShop(root, W, H, { sign: "big" });
     // 遊び方を、起こる順に3つの手順で書く（左そろえのまとまりを画面の中央に置く）
     const lead = text(
       [
@@ -208,25 +377,25 @@ const Draw = (() => {
       ].join("\n"),
       compact ? 14 : 17, C.sub, { anchor: [0.5, 0], align: "left", wrap: W * 0.9, lineHeight: compact ? 22 : 28 },
     );
-    lead.position.set(W / 2, title.y + title.height + 16);
-    root.addChild(title, lead);
+    lead.position.set(W / 2, signBottom + 18);
+    root.addChild(lead);
 
-    // 調理中のハンバーガーの飾り
+    // トレーにのったハンバーガーの飾り
     const deco = new PIXI.Graphics();
-    const dw = compact ? 90 : 120;
-    drawBurger(deco, W / 2, lead.y + lead.height + dw * 0.9, dw, [
+    const dw = compact ? 80 : 100;
+    drawBurger(deco, W / 2, lead.y + lead.height + dw * 1.0, dw, [
       { key: "bun", error: 0 }, { key: "patty", error: 0 }, { key: "cheese", error: 0 },
     ]);
     root.addChild(deco);
 
     const cols = compact ? 2 : 4;
     const bw = Math.min(220, (W - 40 - (cols - 1) * 16) / cols);
-    const bh = 132;
+    const bh = 144;
     const top = lead.y + lead.height + dw * 1.25;
     const buttons = CONFIG.LEVELS.map((lv, i) => {
       const recipe = lv.items.map((it) => `${CONFIG.INGREDIENTS[it.key].name}${it.target / 1000}秒`).join(" ");
       const b = best[lv.id];
-      const sub = `${lv.note}\n${recipe}\n${b !== undefined ? `ベスト ${b}点` : "未挑戦"}`;
+      const sub = `${lv.menu}\n${lv.note}\n${recipe}\n${b !== undefined ? `ベスト ${b}点` : "未挑戦"}`;
       const btn = button(`Lv.${lv.id} ${lv.name}`, bw, bh, { sub, primary: lv.id === 3, extra: lv.extra });
       const col = i % cols;
       const row = Math.floor(i / cols);
@@ -254,8 +423,9 @@ const Draw = (() => {
     const n = round.items.length;
     const slot = Math.min(260, (W - 40) / n);
     const pw = slot * 0.78; // フライパンの幅
-    const header = text(`Lv.${round.level.id} ${round.level.name}`, 18, C.sub, { anchor: [0.5, 0] });
-    header.position.set(W / 2, 18);
+    // お店の背景はカウンターの高さが決まってから描くので、入れ物だけ先に一番下に置く
+    const shop = new PIXI.Container();
+    root.addChild(shop);
     const big = text("", Math.min(96, H * 0.12), C.text, { bold: true, anchor: [0.5, 0.5], mono: true });
     big.position.set(W / 2, H * 0.2);
     const msg = text("", 18, C.sub, { anchor: [0.5, 0.5], align: "center", wrap: W - 32 });
@@ -268,7 +438,7 @@ const Draw = (() => {
     // コンロ台
     const stove = new PIXI.Graphics();
     stove.roundRect(W / 2 - (slot * n) / 2 - 10, panY - pw * 0.55, slot * n + 20, pw * 1.05, 24).fill(C.stove);
-    root.addChild(stove, header, big, msg);
+    root.addChild(stove, big, msg);
 
     const pans = round.items.map((it, i) => {
       const x = W / 2 - (slot * n) / 2 + slot * (i + 0.5);
@@ -314,13 +484,23 @@ const Draw = (() => {
       return { box, food, fire, steam, frame, ring, burst, capBg, capText, kc, status, result, bottom, item: it, state: null, revealed: false, plated: false, w: pw };
     });
 
-    // お皿：取り出した食材がここに飛んできて、ハンバーガーに積み上がる
+    // トレー：取り出した食材がここに飛んできて、ハンバーガーに積み上がる
     const plateW = Math.min(140, H * 0.14, W * 0.3);
     const labelsBottom = panY + Math.max(...pans.map((p) => p.bottom));
     const plateY = Math.min(H - plateW * 0.2, labelsBottom + plateW * 0.95 + 8);
     const plate = new PIXI.Graphics();
     drawBurger(plate, W / 2, plateY, plateW, []);
+    // できあがりで少し手前にせり出すので、トレーの中心を基準に拡大できるようにする
+    plate.pivot.set(W / 2, plateY);
+    plate.position.set(W / 2, plateY);
     root.addChild(plate);
+
+    // お店の背景（トレーがのるカウンターつき）と注文票
+    const signBottom = drawShop(shop, W, H, { sign: "small", counterTop: plateY - plateW * 0.12 });
+    const ticketW = 190;
+    // 注文票は、広い画面では左上のレールに留める。狭い画面では看板の下に1行で出す
+    if (W >= 1000) drawTicket(shop, 24, awningH(H) + 26, ticketW, round);
+    else drawTicketStrip(shop, W / 2, signBottom + 4, round);
     // 飛んでいる食材がお皿や文字の上を通るように、フライパンより手前に描く
     const flying = new PIXI.Container();
     root.addChild(flying);
@@ -353,8 +533,19 @@ const Draw = (() => {
           : "タイマーは消えました。頭の中で数えて、時間がたったと思ったらキーを押す！";
       }
     } else {
-      K.big.text = "完成！";
-      K.msg.text = "盛りつけ中…";
+      // できあがり：お店の呼び出し
+      if (!K.called) {
+        K.called = true;
+        K.big.style.fontFamily = CONFIG.FONT_POP;
+        K.big.style.fill = C.mustard;
+        K.big.style.fontSize = Math.min(64, app.screen.width / 9);
+        K.big.text = "お待たせしました！";
+        K.msg.text = `${round.level.menu}、できあがりです`;
+        K.msg.style.fill = C.text;
+      }
+      // トレーが少し手前にせり出して、提供される
+      const k = Math.min(1, (now - round.finishedAt) / 350);
+      K.plate.scale.set(1 + 0.15 * Math.sin((Math.PI / 2) * k));
     }
 
     for (const p of K.pans) {
@@ -473,28 +664,39 @@ const Draw = (() => {
     const wide = W >= 900;
     const colW = wide ? W / 2 : W;
 
-    // 左：ハンバーガーと称号
-    const rank = text(sum.rank.title, wide ? 40 : 28, C.accent, { bold: true, anchor: [0.5, 0] });
-    rank.position.set(colW / 2, wide ? H * 0.1 : 16);
-    const score = text(`平均 ${Math.round(sum.avg)} 点${isNewBest ? "　ベスト更新！" : `　（ベスト ${best} 点）`}`, wide ? 20 : 16, C.text, { anchor: [0.5, 0] });
-    score.position.set(colW / 2, rank.y + rank.height + 6);
+    const signBottom = drawShop(root, W, H, { sign: "small" });
+    const shopParts = root.children.length; // ここまでがお店の背景（あとで中身だけ縮めるときに使う）
 
-    // ハンバーガーは (by) を皿の位置として上に積み上がる（4品で幅の約1倍の高さ）。
-    // 縦に並べる狭い画面では小さめにして、称号の文字の下から積み上げる
-    const bw = wide ? Math.min(colW * 0.45, H * 0.28, 260) : Math.min(colW * 0.35, H * 0.16, 200);
-    const by = wide ? H * 0.5 : score.y + score.height + bw * 1.05;
-    const g = new PIXI.Graphics();
-    drawBurger(g, colW / 2, by, bw, sum.items);
-    root.addChild(g);
-
-    const comment = text(sum.rank.comment, wide ? 16 : 14, C.sub, { anchor: [0.5, 0] });
-    comment.position.set(colW / 2, by + bw * 0.25);
-    root.addChild(rank, score, comment);
+    // 左：レシート（称号・点数・ひとこと）と、トレーにのったハンバーガー
+    let leftBottom;
+    if (wide) {
+      const rw = Math.min(320, colW - 60);
+      const receiptBottom = drawReceipt(root, colW / 2, signBottom + 16, rw, round, sum, best, isNewBest);
+      const bw = Math.min(150, (H - receiptBottom - 30) / 1.2);
+      if (bw >= 50) {
+        const g = new PIXI.Graphics();
+        drawBurger(g, colW / 2, receiptBottom + bw * 1.05 + 6, bw, sum.items);
+        root.addChild(g);
+      }
+      leftBottom = receiptBottom;
+    } else {
+      // 狭い画面：左にレシート、右にハンバーガーを並べる
+      const rw = Math.min(260, W * 0.58);
+      const top = signBottom + 12;
+      const receiptBottom = drawReceipt(root, 16 + rw / 2, top, rw, round, sum, best, isNewBest);
+      const ax = 16 + rw + 8;
+      const aw = W - ax - 16;
+      const bw = Math.min(90, aw / 2);
+      const g = new PIXI.Graphics();
+      drawBurger(g, ax + aw / 2, (top + receiptBottom) / 2 + bw * 0.5, bw, sum.items);
+      root.addChild(g);
+      leftBottom = receiptBottom;
+    }
 
     // 右：時間の線（目標と、実際に取り出した時刻）
     const x0 = wide ? W / 2 + 20 : 20;
     const cw = (wide ? W / 2 : W) - 60;
-    let y = wide ? H * 0.12 : comment.y + 40;
+    let y = wide ? Math.max(H * 0.12, signBottom + 20) : leftBottom + 16;
     const head = text("目標と、取り出した瞬間のズレ", 18, C.text, { bold: true });
     head.position.set(x0, y);
     root.addChild(head);
@@ -507,7 +709,7 @@ const Draw = (() => {
     const chart = new PIXI.Graphics();
     root.addChild(chart);
     // 目盛り（1秒ごと）
-    const rowH = 56;
+    const rowH = wide ? 56 : 50;
     const rowsH = sum.items.length * rowH;
     for (let s = 0; s * 1000 <= maxT; s++) {
       const gx = sx(s * 1000);
@@ -579,10 +781,21 @@ const Draw = (() => {
     const bw2 = Math.min(190, (W - 60) / 2);
     const retry = button("もう一度 [Enter]", bw2, 50, { primary: true, size: bw2 < 180 ? 15 : 17 });
     const back = button("レベル選択 [Esc]", bw2, 50, { size: bw2 < 180 ? 15 : 17 });
-    const btnY = Math.min(H - 40, Math.max(y + 25, wide ? H * 0.8 : y + 25));
+    const btnY = wide ? Math.min(H - 40, Math.max(y + 25, H * 0.8)) : y + 25;
     retry.position.set(x0 + bw2 / 2, btnY);
     back.position.set(x0 + bw2 * 1.5 + 20, btnY);
     root.addChild(retry, back);
+
+    // 画面の高さに入りきらないときは、お店の背景はそのままで、中身だけ縮めて中央にそろえる（看板の下端を基準に縮める）
+    const need = Math.max(btnY + 25, leftBottom) + 12;
+    if (need > H) {
+      const body = new PIXI.Container();
+      body.addChild(...root.children.slice(shopParts));
+      const k = (H - signBottom) / (need - signBottom);
+      body.scale.set(k);
+      body.position.set((W - W * k) / 2, signBottom * (1 - k));
+      root.addChild(body);
+    }
     return { retry, back };
   };
 

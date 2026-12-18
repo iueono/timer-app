@@ -13,7 +13,7 @@
   document.getElementById("app").appendChild(app.canvas);
   // 文字を描く前に Web フォントの読み込みを待つ（読めなくても続ける）
   try {
-    await Promise.all([document.fonts.load('16px "Zen Kaku Gothic New"'), document.fonts.load('16px "Chivo Mono"')]);
+    await Promise.all(['16px "Zen Kaku Gothic New"', '16px "Chivo Mono"', '16px "Mochiy Pop One"'].map((f) => document.fonts.load(f)));
   } catch (e) { /* 標準のフォントで続ける */ }
   Draw.init(app);
 
@@ -63,7 +63,7 @@
   };
 
   // ---- 画面の状態 ----
-  const S = { scene: "title", level: null, round: null, sum: null, isNewBest: false };
+  const S = { scene: "title", level: null, round: null, sum: null, isNewBest: false, called: null };
 
   const showTitle = () => {
     S.scene = "title";
@@ -144,6 +144,11 @@
     if (S.scene !== "kitchen") return;
     const t = now();
     if (Clock.autoBurn(S.round, t).length) beep(220, 0.3);
+    // 全部そろったら、お店の呼び出し音（ピン・ポーン）を1回だけ鳴らす
+    if (Clock.phase(S.round, t) === "done" && S.called !== S.round) {
+      S.called = S.round;
+      CONFIG.BELL_HZ.forEach((f, i) => beep(f, 0.5, t + i * 280, 0.22));
+    }
     Draw.updateKitchen(S.round, t);
     if (Clock.phase(S.round, t) === "done" && t - S.round.finishedAt >= CONFIG.RESULT_DELAY_MS) showResult();
   });
