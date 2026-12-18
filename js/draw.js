@@ -254,20 +254,21 @@ const Draw = (() => {
     const n = round.items.length;
     const slot = Math.min(260, (W - 40) / n);
     const pw = slot * 0.78; // フライパンの幅
-    const panY = H * 0.58;
-
-    // コンロ台
-    const stove = new PIXI.Graphics();
-    stove.roundRect(W / 2 - (slot * n) / 2 - 10, panY - pw * 0.55, slot * n + 20, pw * 1.05, 24).fill(C.stove);
-    root.addChild(stove);
-
     const header = text(`Lv.${round.level.id} ${round.level.name}`, 18, C.sub, { anchor: [0.5, 0] });
     header.position.set(W / 2, 18);
     const big = text("", Math.min(96, H * 0.12), C.text, { bold: true, anchor: [0.5, 0.5], mono: true });
     big.position.set(W / 2, H * 0.2);
     const msg = text("", 18, C.sub, { anchor: [0.5, 0.5], align: "center", wrap: W - 32 });
     msg.position.set(W / 2, H * 0.2 + Math.min(96, H * 0.12) * 0.75);
-    root.addChild(header, big, msg);
+
+    // フライパンの高さ。下にお皿を置くので上寄りにするが、
+    // 上で待っている食材（フライパンから幅の約0.7倍の高さまで）が説明文（2行ぶん）にかからないようにする
+    const panY = Math.max(H * 0.5, msg.y + 30 + pw * 0.72);
+
+    // コンロ台
+    const stove = new PIXI.Graphics();
+    stove.roundRect(W / 2 - (slot * n) / 2 - 10, panY - pw * 0.55, slot * n + 20, pw * 1.05, 24).fill(C.stove);
+    root.addChild(stove, header, big, msg);
 
     const pans = round.items.map((it, i) => {
       const x = W / 2 - (slot * n) / 2 + slot * (i + 0.5);
@@ -275,6 +276,8 @@ const Draw = (() => {
       box.position.set(x - pw * 0.1, panY); // 取っ手のぶん左へ
       const pan = new PIXI.Graphics();
       drawPan(pan, pw);
+      // コンロの火（フライパンの下。数えている間だけ燃える）
+      const fire = new PIXI.Graphics();
       const food = new PIXI.Graphics();
       drawIngredient(food, it.key, 0, pw * 0.06, pw * 0.5, -1);
       const steam = new PIXI.Graphics();
@@ -288,7 +291,7 @@ const Draw = (() => {
 
       // フライパンの下：食材名と目標時間 → 押すキー → いまやること
       const label = text(`${it.name}  ${Clock.fmtTarget(it.target)}`, Math.max(14, pw * 0.11), C.text, { bold: true, anchor: [0.5, 0] });
-      label.y = pw * 0.3;
+      label.y = pw * 0.36;
       const kc = Math.max(26, pw * 0.17); // キーの大きさ
       const cap = new PIXI.Container();
       const capBg = new PIXI.Graphics();
@@ -300,27 +303,33 @@ const Draw = (() => {
       // 取り出したあとの判定（「少し遅い」とズレ）。上の説明文とぶつからないよう、キーの下の status と入れかえて出す
       const result = text("", Math.max(13, pw * 0.09), C.text, { bold: true, anchor: [0.5, 0], align: "center", wrap: pw * 1.3, lineHeight: Math.max(13, pw * 0.09) * 1.25 });
       result.y = status.y;
-      const parts = [frame, ring, pan, food, steam, label, cap, status, result];
+      const parts = [frame, ring, fire, pan, food, steam, label, cap, status, result];
       // 判定は2行になるので、その高さをとっておく
-      let bottom = status.y + Math.max(status.style.fontSize * 1.4, result.style.lineHeight * 2);
-      if (round.level.extra) {
-        // 狭い画面では短く書く
-        const s = it.drop / 1000;
-        const note = pw >= 120 ? (it.drop ? `合図の${s}秒後に入れる` : "合図と同時に入れる") : `入れる +${s}秒`;
-        const dropNote = text(note, Math.max(11, pw * 0.07), C.accent, { anchor: [0.5, 0] });
-        dropNote.y = bottom + 2;
-        parts.push(dropNote);
-        bottom = dropNote.y + dropNote.height;
-      }
+      const bottom = status.y + Math.max(status.style.fontSize * 1.4, result.style.lineHeight * 2);
+      // 入る前の案内。エクストラでは、いつ入るかを書く（狭い画面では短く）
+      const s = it.drop / 1000;
+      const waitText = !round.level.extra ? "まだ数えない"
+        : pw >= 120 ? (it.drop ? `合図の${s}秒後に入る` : "合図と同時に入る") : `+${s}秒で入る`;
       box.addChild(...parts, burst);
       box.eventMode = "static";
       box.cursor = "pointer";
       box.hitArea = new PIXI.Rectangle(-pw * 0.6, -pw * 0.75, pw * 1.4, bottom + pw * 0.75);
       root.addChild(box);
-      return { box, food, steam, frame, ring, burst, capBg, capText, kc, status, result, item: it, state: null, revealed: false, w: pw };
+      return { box, food, fire, steam, frame, ring, burst, capBg, capText, kc, status, result, bottom, waitText, item: it, state: null, revealed: false, plated: false, w: pw };
     });
 
-    K = { round, big, msg, pans };
+    // お皿：取り出した食材がここに飛んできて、ハンバーガーに積み上がる
+    const plateW = Math.min(140, H * 0.14, W * 0.3);
+    const labelsBottom = panY + Math.max(...pans.map((p) => p.bottom));
+    const plateY = Math.min(H - plateW * 0.2, labelsBottom + plateW * 0.95 + 8);
+    const plate = new PIXI.Graphics();
+    drawBurger(plate, W / 2, plateY, plateW, []);
+    root.addChild(plate);
+    // 飛んでいる食材がお皿や文字の上を通るように、フライパンより手前に描く
+    const flying = new PIXI.Container();
+    root.addChild(flying);
+
+    K = { round, big, msg, pans, plate, plateX: W / 2, plateY, plateW, flying };
     return pans.map((p) => p.box);
   };
 
@@ -358,9 +367,31 @@ const Draw = (() => {
       // 食材の位置: 焼く前はフライパンの上で待っている → その食材の焼き始めでフライパンに落ちる
       // 落ちる動きは焼き始めの「前」に終える（着地した瞬間 = 焼き始めの合図と、見た目の時刻をそろえる）
       const ie = Clock.itemElapsed(round, it, now);
-      const fall = Math.min(1, Math.max(0, 1 + ie / CONFIG.DROP_FALL_MS)); // 0: 上で待つ … 1: フライパンの中
-      p.food.y = -(1 - fall * fall) * w * 0.55;
-      p.food.alpha = fall > 0 || it.removedAt !== null ? 1 : 0.4;
+      if (!p.revealed) {
+        const fall = Math.min(1, Math.max(0, 1 + ie / CONFIG.DROP_FALL_MS)); // 0: 上で待つ … 1: フライパンの中
+        p.food.y = -(1 - fall * fall) * w * 0.45;
+        p.food.alpha = fall > 0 ? 1 : 0.4;
+      }
+
+      // コンロの火: 数え始めた瞬間につき、取り出したら消える。
+      // ゆらぎは周期のちがう波を重ねて不規則にする（一定のリズムだと、数えるヒントになってしまうため）
+      p.fire.clear();
+      p.fire.roundRect(-w * 0.38, w * 0.29, w * 0.76, w * 0.035, w * 0.015).fill(0x26262a); // バーナー
+      const offFor = it.removedAt !== null ? now - it.removedAt : -1;
+      const flame = ie < 0 ? 0 : offFor >= 0 ? Math.max(0, 1 - offFor / 300) : Math.min(1, ie / 150);
+      if (flame > 0) {
+        for (let k = 0; k < 7; k++) {
+          const fx = -w * 0.33 + (w * 0.66 * k) / 6;
+          const wob = Math.sin(now * 0.013 + k * 1.7) + Math.sin(now * 0.0211 + k * 2.9) * 0.7;
+          const fh = w * (0.13 + 0.025 * wob) * flame;
+          const hw = w * 0.04;
+          const base = w * 0.3;
+          p.fire.moveTo(fx - hw, base).quadraticCurveTo(fx - hw * 0.5, base - fh * 0.6, fx, base - fh)
+            .quadraticCurveTo(fx + hw * 0.5, base - fh * 0.6, fx + hw, base).fill({ color: 0xff7a1f, alpha: 0.9 * flame });
+          p.fire.moveTo(fx - hw * 0.5, base).quadraticCurveTo(fx - hw * 0.25, base - fh * 0.35, fx, base - fh * 0.55)
+            .quadraticCurveTo(fx + hw * 0.25, base - fh * 0.35, fx + hw * 0.5, base).fill({ color: 0xffd45a, alpha: flame });
+        }
+      }
 
       // フライパンごとの状態: wait（まだ入っていない）→ count（数えている）→ done（取り出した）
       const state = it.removedAt !== null ? "done" : ie >= 0 ? "count" : "wait";
@@ -368,7 +399,7 @@ const Draw = (() => {
         p.state = state;
         const key = CONFIG.KEYS[it.index].toUpperCase();
         const frameColor = state === "count" ? C.accent : state === "done" ? VERDICT_COLOR[Clock.verdict(it.error).type] : 0xffffff;
-        p.frame.clear().roundRect(-w * 0.58, -w * 0.32, w * 1.16, w * 0.6, w * 0.1)
+        p.frame.clear().roundRect(-w * 0.58, -w * 0.32, w * 1.16, w * 0.66, w * 0.1)
           .stroke({ width: state === "count" ? 3 : 2, color: frameColor, alpha: state === "wait" ? 0.15 : 0.9 });
         if (state === "count") p.frame.fill({ color: C.accent, alpha: 0.08 });
         // キーの形。数えている間は、押すキーだとわかるように明るくする
@@ -376,10 +407,10 @@ const Draw = (() => {
           .fill(state === "count" ? C.accent : 0x2a2a2e)
           .stroke({ width: 2, color: state === "count" ? 0xffd08a : 0x55555e });
         p.capText.style.fill = state === "count" ? 0x2a1a0c : state === "done" ? C.sub : C.text;
-        p.status.text = state === "wait" ? "まだ数えない"
+        p.status.text = state === "wait" ? p.waitText
           : state === "count" ? (w >= 170 ? `${Clock.fmtTarget(it.target)}たったと思ったら ${key} を押す` : `${Clock.fmtTarget(it.target)}たったら ${key}`)
           : "";
-        p.status.style.fill = state === "count" ? C.text : C.sub;
+        p.status.style.fill = state === "count" ? C.text : round.level.extra ? C.accent : C.sub;
       }
 
       // 数え始めた瞬間の合図（フライパンから輪が広がり、「数え始め！」が出て消える）
@@ -411,10 +442,29 @@ const Draw = (() => {
       if (it.removedAt !== null && !p.revealed) {
         p.revealed = true;
         p.food.clear();
-        drawIngredient(p.food, it.key, 0, w * 0.06, w * 0.5, Clock.doneness(it.error));
+        drawIngredient(p.food, it.key, 0, 0, w * 0.5, Clock.doneness(it.error));
+        p.food.alpha = 1;
+        // フライパンから取り出して、お皿へ飛ばす（飛んでいる間は画面全体の座標で動かす）
+        p.flyFrom = { x: p.box.x, y: p.box.y + w * 0.06 };
+        K.flying.addChild(p.food);
         const v = Clock.verdict(it.error);
         p.result.text = `${it.auto ? "取り出し忘れ！" : v.text}\n${Clock.fmtSigned(it.error)}`;
         p.result.style.fill = VERDICT_COLOR[v.type];
+      }
+      // お皿へ飛んでいく途中: 山なりに動きながら、お皿の大きさに縮む。着いたらお皿のハンバーガーに加える
+      if (p.revealed && !p.plated) {
+        const k = Math.min(1, Math.max(0, (now - it.removedAt) / CONFIG.PLATE_FLY_MS));
+        const e = 1 - (1 - k) * (1 - k);
+        const to = { x: K.plateX, y: K.plateY - K.plateW * 0.3 };
+        p.food.position.set(lerp(p.flyFrom.x, to.x, e), lerp(p.flyFrom.y, to.y, e) - Math.sin(Math.PI * k) * w * 0.6);
+        p.food.scale.set(lerp(1, K.plateW / (w * 0.5), e));
+        if (k >= 1) {
+          p.plated = true;
+          p.food.visible = false;
+          const onPlate = K.pans.filter((q) => q.plated).map((q) => ({ key: q.item.key, error: q.item.error }));
+          K.plate.clear();
+          drawBurger(K.plate, K.plateX, K.plateY, K.plateW, onPlate);
+        }
       }
     }
   };
