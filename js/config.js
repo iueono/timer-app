@@ -154,6 +154,12 @@ const CONFIG = {
 
   // ベストスコアの保存先（localStorage のキー）
   STORAGE_KEY: "simul-kitchen-best",
-  // ハンバーガー図鑑の保存先（レベルごとに、作った回数・ベストの点数・称号・そのときの焼き加減）
+  // ハンバーガー図鑑の保存先（「レベルid-星の数」ごとに、作った回数・ベストの点数・称号・そのときの焼き加減）
   ZUKAN_KEY: "simul-kitchen-zukan",
+  // 図鑑の段階。1つのメニューにつき3つ。平均点が min 以上なら、その段階のハンバーガーとして図鑑にのる
+  ZUKAN_TIERS: [
+    { stars: 1, min: 0, prefix: "ざんねんな" },
+    { stars: 2, min: 50, prefix: "ふつうの" },
+    { stars: 3, min: 85, prefix: "極上" },
+  ],
 };

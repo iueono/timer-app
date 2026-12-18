@@ -164,3 +164,16 @@ test("感想: 遅すぎると焦げの文句、星は平均点から 1〜5", () 
   assert.equal(Clock.review([{ key: "bun", score: 100, error: 0 }], 100).stars, 5);
   assert.equal(Clock.review([{ key: "bun", score: 50, error: 750 }], 50).stars, 3);
 });
+
+// ---- 図鑑の段階 ----
+test("図鑑: 平均点で星1〜3の段階が決まる", () => {
+  assert.equal(Clock.tierOf(0), 1);
+  assert.equal(Clock.tierOf(49), 1);
+  assert.equal(Clock.tierOf(50), 2);
+  assert.equal(Clock.tierOf(84), 2);
+  assert.equal(Clock.tierOf(85), 3);
+  assert.equal(Clock.tierOf(100), 3);
+  const r = Clock.newRound(level3, 0);
+  Clock.autoBurn(r, 99999);
+  assert.equal(Clock.summary(r).tier, 1);
+});

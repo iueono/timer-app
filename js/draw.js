@@ -369,7 +369,8 @@ const Draw = (() => {
   };
 
   // レシート（結果画面）。(cx, top) は上の中心、w は幅。戻り値は下端の y
-  const drawReceipt = (root, cx, top, w, round, sum, best, isNewBest) => {
+  // zukanNew: 図鑑に新しくのったときの星の数（のらなければ null）
+  const drawReceipt = (root, cx, top, w, round, sum, best, isNewBest, zukanNew) => {
     const c = new PIXI.Container();
     const g = new PIXI.Graphics();
     c.addChild(g);
@@ -391,6 +392,7 @@ const Draw = (() => {
     add(text(`平均 ${Math.round(sum.avg)} 点`, narrow ? 17 : 20, C.ink, { bold: true }), 2);
     add(text(isNewBest ? "ベスト更新！" : `ベスト ${best} 点`, 13, isNewBest ? C.ketchup : C.ink, { bold: isNewBest }), 6);
     add(text(sum.rank.comment, 12, C.ink, { align: "center", wrap: w - 28 }), 6);
+    if (zukanNew) add(text(`図鑑に登録！ ${zukanName(round.level, zukanNew)}`, 13, C.ketchup, { bold: true, align: "center", wrap: w - 24 }), 6);
     dashes.push(y);
     y += 10;
     add(text(narrow ? "またのご来店を！" : "ありがとうございました\nまたのご来店をお待ちしております", 11, C.ink, { align: "center", wrap: w - 20, lineHeight: 16 }), 12);
@@ -756,56 +758,61 @@ const Draw = (() => {
   };
 
   // ---- ハンバーガー図鑑 ----
-  // 1つのメニューのカード。e は保存した記録（まだ作っていなければ undefined）。
-  // vertical: 縦長のカード（広い画面で横に並べる）か、横長のカード（狭い画面で縦に並べる）か
-  // 戻り値: { c: カード, h: 高さ, paint(h): 指定の高さで背景を描く }
-  const zukanCard = (lv, e, w, vertical) => {
+  // 1つのメニューにつき、星1〜3の3段階。名前は「段階の言葉 + 商品名」（例：極上チーズバーガー）
+  const tierOf = (stars) => CONFIG.ZUKAN_TIERS.find((t) => t.stars === stars);
+  const zukanName = (lv, stars) => `${tierOf(stars).prefix}${lv.menu}`;
+  // まだのときの案内（例：「50〜84点でのる」）
+  const zukanHint = (stars) => {
+    const T = CONFIG.ZUKAN_TIERS;
+    const i = T.findIndex((t) => t.stars === stars);
+    if (i === T.length - 1) return `${T[i].min}点以上でのる`;
+    if (T[i].min === 0) return `${T[i + 1].min - 1}点以下でのる`;
+    return `${T[i].min}〜${T[i + 1].min - 1}点でのる`;
+  };
+
+  // 図鑑の1マス。e は保存した記録（まだなければ undefined）。
+  // compact: 狭い画面用の縦長のマス（広い画面では、左にハンバーガー・右に文字の横長のマス）
+  // 戻り値: { c: マス, h: 高さ, paint(h): 指定の高さで背景を描く }
+  const zukanCell = (lv, stars, e, w, compact) => {
     const c = new PIXI.Container();
     const bg = new PIXI.Graphics();
     c.addChild(bg);
     const got = !!e;
-    const ink = got ? C.ink : C.sub;
-    const pad = 12;
-    // ハンバーガー：作ったことがあれば、ベストのときの焼き加減で描く。まだなら黒いシルエット
-    const bw = vertical ? Math.min(70, w * 0.34) : 56;
+    const pad = 10;
+    const bw = compact ? Math.min(30, w * 0.24) : 34;
+    // ハンバーガー：その段階でいちばんよかったときの焼き加減で描く。まだなら黒いシルエット
     const burger = new PIXI.Graphics();
     const items = lv.items.map((it) => ({ key: it.key, error: got && e.bestErrors ? e.bestErrors[it.key] || 0 : 0 }));
-    const textX = vertical ? pad : pad + bw * 2 + 12;
-    const tw = w - textX - pad;
-    const no = text(`No.${lv.id}`, 12, got ? C.ketchup : C.sub, { bold: true });
-    no.position.set(pad, pad);
-    let y;
-    if (vertical) {
-      drawBurger(burger, w / 2, pad + 18 + bw * 1.05, bw, items);
-      y = pad + 18 + bw * 1.05 + bw * 0.16 + 8;
+    const starT = text("★".repeat(stars) + "☆".repeat(CONFIG.ZUKAN_TIERS.length - stars), 12, got ? C.star : C.sub, { bold: true });
+    const tw = compact ? w - pad * 2 : w - (pad + bw * 2 + 10) - pad;
+    const name = text(got ? zukanName(lv, stars) : "？？？", compact ? 12 : 13, got ? C.ketchup : C.text,
+      { bold: true, ...(compact ? { anchor: [0.5, 0] } : {}) });
+    // 長い名前は折り返さず、1行に入るように小さくする
+    if (name.width > tw) name.scale.set(tw / name.width);
+    const info = text(got ? `ベスト ${e.bestScore}点・${e.count}回` : zukanHint(stars), 11, got ? C.ink : C.sub,
+      { wrap: tw, ...(compact ? { anchor: [0.5, 0], align: "center" } : {}) });
+    let h;
+    if (compact) {
+      starT.position.set(pad, pad - 2);
+      const by = pad + 16 + bw * 1.05;
+      drawBurger(burger, w / 2, by, bw, items);
+      name.position.set(w / 2, by + bw * 0.16 + 6);
+      info.position.set(w / 2, name.y + name.height + 2);
+      h = info.y + info.height + pad;
     } else {
-      drawBurger(burger, pad + bw, pad + 14 + bw * 1.05, bw, items);
-      y = pad;
+      drawBurger(burger, pad + bw, pad + 4 + bw * 1.05, bw, items);
+      const tx = pad + bw * 2 + 10;
+      starT.position.set(tx, pad - 2);
+      name.position.set(tx, starT.y + starT.height);
+      info.position.set(tx, name.y + name.height + 2);
+      h = Math.max(pad + 4 + bw * 1.2 + pad, info.y + info.height + pad);
     }
     if (!got) {
-      burger.tint = 0x000000;
-      burger.alpha = 0.55;
+      burger.tint = 0x7a4a3c;
     }
-    c.addChild(burger, no);
-    const opt = (o) => (vertical ? { ...o, anchor: [0.5, 0], align: "center" } : o);
-    const put = (t, gap) => {
-      t.position.set(vertical ? w / 2 : textX, y);
-      c.addChild(t);
-      y += t.height + gap;
-    };
-    put(text(got ? lv.menu : "？？？", 15, got ? C.ketchup : C.text, opt({ bold: true, wrap: tw })), 2);
-    const parts = got ? lv.items.map((it) => CONFIG.INGREDIENTS[it.key].name).join("・") : lv.items.map(() => "？").join("・");
-    put(text(parts, 12, ink, opt({ wrap: tw })), 4);
-    put(text(got ? lv.desc : `Lv.${lv.id} ${lv.name} で作ると、図鑑にのります`, 12, ink, opt({ wrap: tw, lineHeight: 18 })), 6);
-    if (got) {
-      const stats = vertical
-        ? `ベスト ${e.bestScore}点\n${e.bestRank}\n作った回数 ${e.count}回`
-        : `ベスト ${e.bestScore}点（${e.bestRank}）・作った回数 ${e.count}回`;
-      put(text(stats, 12, C.ink, opt({ bold: true, wrap: tw, lineHeight: 18 })), 4);
-    }
-    const h = Math.max(y + pad - 4, vertical ? 0 : pad + 14 + bw * 1.25 + pad);
+    c.addChild(burger, starT, name, info);
     const paint = (hh) => {
-      bg.clear().roundRect(0, 0, w, hh, 12)
+      bg.clear().roundRect(0, 0, w, hh, 10)
         .fill(got ? C.paper : 0x3a1d19)
         .stroke({ width: 2, color: got ? C.mustard : 0x6a3a30 });
     };
@@ -820,41 +827,49 @@ const Draw = (() => {
     const signBottom = drawShop(root, W, H, { sign: "small" });
     const shopParts = root.children.length;
 
-    const got = CONFIG.LEVELS.filter((lv) => zukan[lv.id]).length;
+    const T = CONFIG.ZUKAN_TIERS;
+    const total = CONFIG.LEVELS.length * T.length;
+    const got = CONFIG.LEVELS.reduce((n, lv) => n + T.filter((t) => zukan[`${lv.id}-${t.stars}`]).length, 0);
     const head = text("ハンバーガー図鑑", W < 640 ? 26 : 34, C.mustard, { pop: true, anchor: [0.5, 0] });
-    head.position.set(W / 2, signBottom + 12);
-    const prog = text(`図鑑にのったハンバーガー  ${got} / ${CONFIG.LEVELS.length}`, 14, C.sub, { anchor: [0.5, 0] });
-    prog.position.set(W / 2, head.y + head.height + 4);
+    head.position.set(W / 2, signBottom + 10);
+    const prog = text(`図鑑にのったハンバーガー  ${got} / ${total}`, 14, C.sub, { anchor: [0.5, 0] });
+    prog.position.set(W / 2, head.y + head.height + 2);
     root.addChild(head, prog);
 
-    // 広い画面ではカードを横に並べ、狭い画面では横長のカードを縦に並べる
-    const vertical = W >= 760;
-    const gap = 14;
-    const n = CONFIG.LEVELS.length;
-    const cw = vertical ? Math.min(210, (W - 32 - gap * (n - 1)) / n) : Math.min(560, W - 32);
-    const x0 = vertical ? W / 2 - (n * cw + (n - 1) * gap) / 2 : W / 2 - cw / 2;
-    const top = prog.y + prog.height + 16;
-    const cards = CONFIG.LEVELS.map((lv) => zukanCard(lv, zukan[lv.id], cw, vertical));
-    let bottom = top;
-    if (vertical) {
-      const h = Math.max(...cards.map((k) => k.h));
-      cards.forEach((k, i) => {
-        k.paint(h);
-        k.c.position.set(x0 + i * (cw + gap), top);
+    // メニューごとに1行。広い画面では左にメニュー名、右に星1〜3のマス。狭い画面ではメニュー名の下にマス
+    const compact = W < 760;
+    const gap = 10;
+    const areaW = Math.min(W - 32, 1000);
+    const x0 = W / 2 - areaW / 2;
+    const labelW = compact ? 0 : Math.min(200, areaW * 0.22);
+    const cellsX = x0 + (compact ? 0 : labelW + gap);
+    const cellW = (areaW - (compact ? 0 : labelW + gap) - gap * (T.length - 1)) / T.length;
+    let y = prog.y + prog.height + 14;
+    for (const lv of CONFIG.LEVELS) {
+      const label = text(`No.${lv.id}  ${lv.menu}`, 14, C.text, { bold: true, wrap: compact ? areaW : labelW });
+      const sub = text(`Lv.${lv.id} ${lv.name}`, 11, C.sub);
+      const cells = T.map((t) => zukanCell(lv, t.stars, zukan[`${lv.id}-${t.stars}`], cellW, compact));
+      const ch = Math.max(...cells.map((k) => k.h));
+      cells.forEach((k) => k.paint(ch));
+      let cy = y;
+      if (compact) {
+        label.position.set(x0, y);
+        sub.position.set(x0 + label.width + 8, y + 3);
+        cy = y + label.height + 4;
+      } else {
+        label.position.set(x0, y + 8);
+        sub.position.set(x0, label.y + label.height + 2);
+      }
+      root.addChild(label, sub);
+      cells.forEach((k, i) => {
+        k.c.position.set(cellsX + i * (cellW + gap), cy);
         root.addChild(k.c);
       });
-      bottom = top + h;
-    } else {
-      cards.forEach((k) => {
-        k.c.position.set(x0, bottom);
-        root.addChild(k.c);
-        bottom += k.h + 10;
-      });
-      bottom -= 10;
+      y = Math.max(cy + ch, sub.y + sub.height) + gap + (compact ? 6 : 0);
     }
 
     const back = button("タイトルへ [Esc]", 200, 46, { size: 16 });
-    back.position.set(W / 2, bottom + 20 + 23);
+    back.position.set(W / 2, y + 10 + 23);
     root.addChild(back);
 
     // 画面の高さに入りきらないときは、背景はそのままで中身だけ縮める（看板の下端を基準に）
@@ -872,7 +887,7 @@ const Draw = (() => {
 
   // ---- 結果画面 ----
   // 戻り値: { retry, back } ボタン
-  const showResult = (round, sum, best, isNewBest) => {
+  const showResult = (round, sum, best, isNewBest, zukanNew) => {
     const root = clearScene();
     const { width: W, height: H } = app.screen;
     const wide = W >= 900;
@@ -885,7 +900,7 @@ const Draw = (() => {
     let leftBottom;
     if (wide) {
       const rw = Math.min(320, colW - 60);
-      const receiptBottom = drawReceipt(root, colW / 2, signBottom + 16, rw, round, sum, best, isNewBest);
+      const receiptBottom = drawReceipt(root, colW / 2, signBottom + 16, rw, round, sum, best, isNewBest, zukanNew);
       // お客さんの感想は、レシートのすぐ下
       const vw = Math.min(400, colW - 60);
       const reviewBottom = drawReview(root, colW / 2 - vw / 2, receiptBottom + 6, vw, sum.review);
@@ -900,7 +915,7 @@ const Draw = (() => {
       // 狭い画面：左にレシート、右にハンバーガーを並べる
       const rw = Math.min(260, W * 0.58);
       const top = signBottom + 12;
-      const receiptBottom = drawReceipt(root, 16 + rw / 2, top, rw, round, sum, best, isNewBest);
+      const receiptBottom = drawReceipt(root, 16 + rw / 2, top, rw, round, sum, best, isNewBest, zukanNew);
       const ax = 16 + rw + 8;
       const aw = W - ax - 16;
       const bw = Math.min(90, aw / 2);

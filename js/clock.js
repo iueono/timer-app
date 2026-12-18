@@ -110,6 +110,10 @@ const Clock = (() => {
     return { stars, text: lines.join("") };
   };
 
+  // ---- 図鑑の段階 ----
+  // 平均点（整数）から、図鑑の星の数（1〜3）
+  const tierOf = (score) => [...CONFIG.ZUKAN_TIERS].reverse().find((t) => score >= t.min).stars;
+
   // ---- 結果のまとめ ----
   const summary = (round) => {
     const items = round.items.map((it) => ({
@@ -144,8 +148,8 @@ const Clock = (() => {
       scale = "";
     }
 
-    return { items, total, avg, rank: rankOf(avg), meanError, habit, scale, review: review(items, avg) };
+    return { items, total, avg, rank: rankOf(avg), meanError, habit, scale, review: review(items, avg), tier: tierOf(Math.round(avg)) };
   };
 
-  return { fmtSec, fmtSigned, fmtTarget, newRound, phase, elapsed, itemStart, itemElapsed, remove, autoBurn, doneness, score, verdict, rankOf, review, summary };
+  return { fmtSec, fmtSigned, fmtTarget, newRound, phase, elapsed, itemStart, itemElapsed, remove, autoBurn, doneness, score, verdict, rankOf, review, tierOf, summary };
 })();

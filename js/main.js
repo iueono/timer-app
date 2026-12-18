@@ -38,25 +38,36 @@
   let best = loadBest();
 
   // ---- ハンバーガー図鑑の記録 ----
-  // { レベルid: { count: 作った回数, bestScore, bestRank: 称号, bestErrors: { 食材: ズレ[ミリ秒] } } }
+  // { "レベルid-星の数": { count: 作った回数, bestScore, bestRank: 称号, bestErrors: { 食材: ズレ[ミリ秒] } } }
   const loadZukan = () => {
-    try { return JSON.parse(localStorage.getItem(CONFIG.ZUKAN_KEY)) || {}; } catch (e) { return {}; }
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(CONFIG.ZUKAN_KEY)) || {}; } catch (e) { return {}; }
+    // 前の形（レベルごとに1つ）の記録は、そのベストの点数の段階に移す
+    const z = {};
+    for (const [key, entry] of Object.entries(saved)) {
+      z[key.includes("-") ? key : `${key}-${Clock.tierOf(entry.bestScore)}`] = entry;
+    }
+    return z;
   };
   const saveZukan = (z) => {
     try { localStorage.setItem(CONFIG.ZUKAN_KEY, JSON.stringify(z)); } catch (e) { /* 保存できなくても遊べる */ }
   };
   let zukan = loadZukan();
-  // 1回作るごとに図鑑を更新する。ベストを更新したら、そのときの焼き加減も残す
+  // 1回作るごとに、その段階（星1〜3）の図鑑を更新する。ベストを更新したら、そのときの焼き加減も残す。
+  // 戻り値: 図鑑に新しくのったら true
   const recordZukan = (level, sum, score) => {
-    const prev = zukan[level.id] || { count: 0, bestScore: -1 };
+    const key = `${level.id}-${sum.tier}`;
+    const isNew = !zukan[key];
+    const prev = zukan[key] || { count: 0, bestScore: -1 };
     const entry = { ...prev, count: prev.count + 1 };
     if (score > prev.bestScore) {
       entry.bestScore = score;
       entry.bestRank = sum.rank.title;
       entry.bestErrors = Object.fromEntries(sum.items.map((it) => [it.key, Math.round(it.error)]));
     }
-    zukan = { ...zukan, [level.id]: entry };
+    zukan = { ...zukan, [key]: entry };
     saveZukan(zukan);
+    return isNew;
   };
 
   // ---- 音 ----
@@ -133,10 +144,11 @@
         best = { ...best, [S.level.id]: score };
         saveBest(best);
       }
-      recordZukan(S.level, S.sum, score);
+      // 図鑑に新しくのったら、その星の数をレシートに出す
+      S.zukanNew = recordZukan(S.level, S.sum, score) ? S.sum.tier : null;
       [523, 659, 784].forEach((f, i) => beep(f, 0.25, now() + i * 120, 0.2));
     }
-    const { retry, back } = Draw.showResult(S.round, S.sum, best[S.level.id], S.isNewBest);
+    const { retry, back } = Draw.showResult(S.round, S.sum, best[S.level.id], S.isNewBest, S.zukanNew);
     retry.on("pointertap", () => { S.sum = null; startLevel(S.level); });
     back.on("pointertap", () => { S.sum = null; showTitle(); });
   };
